@@ -59,15 +59,20 @@ def tool_definitions():
              "places, leave-by times and what to bring), plans waiting to be added to the calendar, bills, "
              "assignments, packages, trips, notes, their Datebook reminders and train trip. Also says whether their "
              "phone is home and whether the copy is old."),
-        tool("datebook_action", "Ask Datebook on the user's phone to do something. new_plan sends words to Datebook (a "
-             "plan, a reminder or a note, e.g. 'dinner with Sam Friday at 7'); Datebook reads it and shows its usual "
-             "prompt on the phone for the user to confirm. add shows the Add to calendar prompt for a waiting plan, "
-             "ignore ignores a waiting plan, done marks a bill, assignment or reminder done (use ids from "
-             "datebook_overview). The phone acts within seconds when it's home, otherwise when it gets home (up to 10 "
-             "minutes later).",
-             {"action": {"type": "string", "enum": ["new_plan", "add", "ignore", "done"]},
-              "id": {"type": "string", "description": "The item's id for add, ignore and done; empty for new_plan"},
-              "text": {"type": "string", "description": "The plan's words for new_plan; empty otherwise"}}),
+        tool("datebook_action", "Do something in Datebook. done crosses a bill, assignment, package, reminder or "
+             "to-do off at once (struck through on the wall today, gone tomorrow), undone brings one back, todo adds "
+             "a to-do to the user's to-do list (text, with day when one is said): all three take effect straight "
+             "away, and the phone catches up when it's home. new_plan sends words to Datebook (a plan, a reminder "
+             "or a note, e.g. 'dinner with Sam Friday at 7'), which shows its usual prompt on the phone to confirm; "
+             "add shows the Add to calendar prompt for a waiting plan; ignore ignores a waiting plan. Use ids from "
+             "datebook_overview.",
+             {"action": {"type": "string", "enum": ["new_plan", "add", "ignore", "done", "undone", "todo"]},
+              "id": {"type": "string", "description": "The item's id for add, ignore, done and undone; empty "
+                                                       "otherwise"},
+              "text": {"type": "string", "description": "The plan's words for new_plan, the to-do for todo; empty "
+                                                         "otherwise"},
+              "day": {"type": "string", "description": "For todo: its day, YYYY-MM-DD, when one is said; empty "
+                                                        "otherwise"}}),
         tool("add_reminder", "Add a Nestor reminder, spoken at home on the speaker 15 minutes ahead and at its time.",
              {"text": {"type": "string", "description": "What to remind about, e.g. 'take the pizza out'"},
               "at": {"type": "string", "description": "Local date and time, like 2026-11-18T09:30"}}),
@@ -296,7 +301,16 @@ class JohnTools:
         elif name == "datebook_action":
             item_id = arguments["id"].strip()
             item = int(item_id) if item_id.isdigit() else item_id
-            queued = datebook.add_action(arguments["action"], item or None, arguments["text"] or None)
+            action = arguments["action"]
+
+            # Crossing off, bringing back and to-dos happen at once; the rest wait for the phone
+            if action == "done":
+                return json.dumps(datebook.cross_off(item))
+            elif action == "undone":
+                return json.dumps(datebook.bring_back(item))
+            elif action == "todo":
+                return json.dumps({"added": datebook.new_todo(arguments["text"], arguments.get("day") or "")})
+            queued = datebook.add_action(action, item or None, arguments["text"] or None)
             return json.dumps({"queued": queued, "phone_home": datebook.phone_home()})
         elif name == "add_reminder":
             moment = datetime.datetime.fromisoformat(arguments["at"])
@@ -462,7 +476,7 @@ class JohnTools:
         lists = dict(state["lists"]) if isinstance(state["lists"], dict) else {}
         lookup = datebook.class_lookup(state, self.settings.get("class_names"))
         lists["assignments"] = self.spoken_items(lists.get("assignments"), lookup)
-        overview = {part: state.get(part) for part in ("notes", "reminders", "trip")}
+        overview = {part: state.get(part) for part in ("notes", "reminders", "todos", "trip")}
         overview.update(events=self.spoken_items(state.get("events"), lookup),
                         waiting=self.spoken_items(state.get("waiting"), lookup), lists=lists)
         overview.update(phone_home=state["phone_home"], copy_is_old=state["stale"], updated=state.get("updated"),

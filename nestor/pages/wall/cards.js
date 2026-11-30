@@ -469,12 +469,37 @@ function journeyView() {
 
 // One row of an opened list: title and the line under it, the value and how far off it is (orange when soon)
 function listRow(row) {
-  return `<div class="lrow"><div class="grow"><div class="lt">${esc(row.title)}</div>` +
+  return `<div class="lrow${row.crossed ? " crossed" : ""}"${crossData(row)}><div class="grow"><div class="lt">` +
+    `${esc(row.title)}</div>` +
     `${row.under ? `<div class="muted ls">${esc(row.under)}</div>` : ""}</div><div class="lv"><div>` +
     `${esc(row.value)}</div><div class="ls ${row.warn ? "warn" : "muted"}">${esc(row.when)}</div></div></div>`;
 }
 
-// The Lists screen: four columns (bills, assignments, trips, packages); a tapped column opens full screen
+// What makes a list item tappable to cross off (or bring back): its kind and id (trips can't be crossed off)
+function crossData(row) {
+  return row.kind && row.kind !== "trips" && row.id !== "" ? ` data-cross="${esc(row.id)}" data-kind="` +
+    `${esc(row.kind)}" data-crossed="${row.crossed ? 1 : 0}"` : "";
+}
+
+// Cross a list item off (or bring it back) at once: Nestor marks it and tells the phone, then the screen redraws
+async function crossItem(item) {
+  // A failed call says so rather than nothing
+  try {
+    const reply = await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "cross", id: item.dataset.cross, kind: item.dataset.kind,
+        crossed: item.dataset.crossed === "1"}), signal: AbortSignal.timeout(10000)});
+    const done = await reply.json();
+    showToast(done.crossed_off !== undefined ? `Crossed off ${done.crossed_off}` : `Brought back ${done.brought_back}`);
+    big.closesAt = Date.now() + BIG_SECONDS * 1000;  // a tap inside keeps it open
+    await refresh();
+    renderBig();
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
+
+// The Lists screen: five columns (to do, bills, assignments, trips, packages); a tapped column opens full screen, a
+// tapped item is crossed off (or brought back)
 function listsView() {
   const columns = data.big.lists.columns;
   const open = columns.find((column) => column.key === big.list);
@@ -486,8 +511,9 @@ function listsView() {
       (open.rows.map(listRow).join("") || '<div class="sbanner">Nothing here</div>');
   }
   return '<div class="lcols">' + columns.map((column) => `<div class="lcol tapme" data-list="${esc(column.key)}">` +
-    `<div class="row"><span class="label">${esc(column.name)}</span><span class="muted small">${column.count}</span>` +
-    "</div>" + (column.shown.map((row) => `<div class="lmini"><b>${esc(row.title)}</b>` +
+    `<div class="row"><span class="label${column.key === "todos" ? " todolabel" : ""}">${esc(column.name)}</span>` +
+    `<span class="muted small">${column.count}</span></div>` + (column.shown.map((row) =>
+      `<div class="lmini${row.crossed ? " crossed" : ""}"${crossData(row)}><b>${esc(row.title)}</b>` +
       `${row.under ? `<span class="muted">${esc(row.under)}</span>` : ""}` +
       `<span class="${row.warn ? "warn" : "muted"}">` +
       `${esc([row.value, row.when].filter(Boolean).join(" · "))}</span></div>`).join("") ||
@@ -755,6 +781,7 @@ function onTap(event) {
   const flip = event.target.closest("[data-flip]");
   const flipOn = event.target.closest("[data-flipon]");
   const flipScreen = event.target.closest("[data-flipscreen]");
+  const cross = event.target.closest("[data-cross]");
 
   // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
   // button, Close, a ⇄, a card that opens its screen, or the night clock
@@ -767,6 +794,8 @@ function onTap(event) {
     ringButton(button.dataset.ring);
   } else if (close) {
     closeBig();
+  } else if (big.open === "lists" && cross) {
+    crossItem(cross);
   } else if (big.open === "trains" && flipScreen) {
     flipTrains("flip", false);
   } else if (flipOn && !big.open) {

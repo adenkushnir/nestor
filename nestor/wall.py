@@ -391,16 +391,46 @@ def day_text(day):
 
 # One row of a list: its title, a line under it, a value on the right (amount or time), how far off it is, and
 # whether it needs you soon (orange)
-def list_row(title, under, value, day, today):
+def list_row(title, under, value, day, today, item=None, kind=""):
+    item = item or {}
     soon = days_off(day, today) if day else ""
-    return {"title": title, "under": under, "value": value, "when": soon,
-            "warn": soon in ("Overdue", "Today", "Tomorrow")}
+    crossed = item.get("crossed") or ""
+    return {"title": title, "under": under, "value": value, "when": f"done {crossed}" if crossed else soon,
+            "warn": not crossed and soon in ("Overdue", "Today", "Tomorrow"), "crossed": bool(crossed),
+            "id": item.get("id", ""), "kind": kind}
 
-# The Lists screen: four columns (bills, assignments, trips, packages), each soonest first, from Datebook's lists
-def lists_screen(lists, now):
+# The To do column: to-dos (soonest day first, then the rest) and today's Datebook reminders, crossed-off ones struck
+# through until tomorrow
+def todo_rows(snapshot, now):
+    today = now.date()
+    rows = []
+
+    # Each to-do, with its day when it has one
+    for todo in snapshot.get("todos") or []:
+        day = read_moment(todo.get("day"))
+        on = day.date() if day else None
+        rows.append((day or datetime.datetime.max, list_row(todo.get("title") or "", "", "", on, today, todo, "todos")))
+
+    # Today's reminders from Datebook
+    for reminder in snapshot.get("reminders") or []:
+        at = read_moment(reminder.get("at"))
+
+        # Only today's
+        if at and at.date() == today:
+            rows.append((at, list_row(reminder.get("text") or "", "Reminder", clock_text(at), today, today, reminder,
+                                      "reminders")))
+    rows.sort(key=lambda pair: (pair[1]["crossed"], pair[0]))
+    return [row for at, row in rows]
+
+# The Lists screen: five columns (to do, bills, assignments, trips, packages), each soonest first, from Datebook's
+# lists; crossed-off things struck through until tomorrow
+def lists_screen(lists, now, snapshot=None):
     lists = lists or {}
     today = now.date()
     columns = []
+    todos = todo_rows(snapshot or {}, now)
+    columns.append({"key": "todos", "name": "To do", "count": len(todos), "rows": todos, "shown": todos[:LIST_ROWS],
+                    "more": len(todos) - LIST_ROWS if len(todos) > LIST_ROWS else 0})
     kinds = (("bills", "Bills"), ("assignments", "Assignments"), ("trips", "Trips"), ("packages", "Packages"))
 
     # Each kind of list as a column
@@ -416,10 +446,12 @@ def lists_screen(lists, now):
             # Bills, assignments, trips and packages each read their own way
             if kind == "bills":
                 under = (f"Was due {day_text(day)}" if day < today else f"Due {day_text(day)}") if day else ""
-                rows.append((due, list_row(item.get("title") or "", under, item.get("amount") or "", day, today)))
+                rows.append((due, list_row(item.get("title") or "", under, item.get("amount") or "", day, today,
+                                           item, kind)))
             elif kind == "assignments":
                 value = f"{due.strftime('%a')} {clock_text(due)}" if timed else (day_text(day) if day else "")
-                rows.append((due, list_row(item.get("title") or "", item.get("class") or "", value, day, today)))
+                rows.append((due, list_row(item.get("title") or "", item.get("class") or "", value, day, today,
+                                           item, kind)))
             elif kind == "trips":
                 end = read_moment(item.get("end"))
                 dates = f"{day_text(day)} – {day_text(end.date())}" if day and end and end.date() != day else \
@@ -430,7 +462,7 @@ def lists_screen(lists, now):
                 carrier = item.get("carrier") or ""
                 carrier = carrier if len(carrier) <= 4 else carrier.title()  # UPS stays, AMAZON reads Amazon
                 rows.append((due, list_row(item.get("title") or "", carrier, day_text(day) if day else "", day,
-                                           today)))
+                                           today, item, kind)))
         rows.sort(key=lambda pair: pair[0] or datetime.datetime.max)
         items = [row for due, row in rows]
         columns.append({"key": kind, "name": name, "count": len(items), "rows": items, "shown": items[:LIST_ROWS],
@@ -615,7 +647,7 @@ class Wall:
                     "weather": weather_screen(hours, forecast, now),
                     "fencing": foil_screen(snapshot.get("fencing"), now),
                     "trip": trip_screen(event, board, now),
-                    "lists": lists_screen(snapshot.get("lists"), now),
+                    "lists": lists_screen(snapshot.get("lists"), now, snapshot),
                     "trains": trains_screen(screen_board, screen_trip, screen_names, picked, now, flipped) if trip[0]
                     and trip[1] and self.rail else None,
                     "week_next": next_week_screen(snapshot, now),

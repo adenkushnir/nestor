@@ -3,11 +3,13 @@
 import datetime
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
 import secrets
 import threading
+from nestor import crossoff
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
 from nestor.storage import write_json
@@ -20,9 +22,12 @@ STALE_HOURS = 24  # A snapshot older than this may be out of date (the phone has
 ACTION_MINUTES = 10  # Actions the phone hasn't picked up by then are dropped, so an old tap never pops up later
 MAX_WAIT_SECONDS = 55
 HOME_MINUTES = 5  # The phone counts as home if it called Nestor this recently (its waiting request repeats every ~50 s)
-ACTIONS = ("add", "ignore", "done", "new_plan", "add_journey")
-TEXT_ACTIONS = ("new_plan", "add_journey")  # actions carried by their text (a plan's words, or a journey as JSON)
-SNAPSHOT_PARTS = ("waiting", "lists", "notes", "reminders", "trip", "events", "fencing")
+ACTIONS = ("add", "ignore", "done", "undone", "todo", "new_plan", "add_journey")
+# Actions carried by their text: a plan's words, a journey as JSON, or a to-do as JSON ({"title", "day"})
+TEXT_ACTIONS = ("new_plan", "add_journey", "todo")
+KEPT_ACTIONS = ("done", "undone", "todo")  # never dropped: kept (on disk too) until the phone takes them
+QUEUE_PATH = os.path.join(DATA_DIR, "datebook_queue.json")
+SNAPSHOT_PARTS = ("waiting", "lists", "notes", "reminders", "todos", "trip", "events", "fencing")
 EVENT_FIELDS = ("id", "title", "start", "end", "all_day", "place", "calendar", "from", "bring", "confirmation",
                 "track_url", "leave_by", "travel")
 # A Canvas title from Datebook: the assignment, " · ", then the course code (school:subject:course:section) and its
@@ -35,7 +40,7 @@ pairing_lock = threading.Lock()
 state_changed = threading.Condition()
 state_version = 0
 actions_changed = threading.Condition()
-pending_actions = []
+pending_actions = [action for action in read_json(QUEUE_PATH, []) if action.get("action") in KEPT_ACTIONS]
 
 # A one-way fingerprint of a code or token, so the real one is never saved
 def fingerprint(secret):
@@ -121,7 +126,60 @@ def read_state(now=None):
     # Missing parts read as empty, so readers don't have to check
     for part in SNAPSHOT_PARTS:
         state.setdefault(part, {} if part in ("lists", "trip") else [])
-    return state
+    return crossoff.apply(state, now)
+
+# Keep the actions that must reach the phone on disk, so a restart doesn't lose them
+def save_queue():
+    write_json(QUEUE_PATH, [action for action in pending_actions if action["action"] in KEPT_ACTIONS])
+
+# Find a thing on Datebook's lists by its id: (kind, title), or (None, "") when it isn't there
+def find_item(item_id, now=None):
+    state = read_state(now)
+    places = {"bills": state["lists"].get("bills"), "assignments": state["lists"].get("assignments"),
+              "packages": state["lists"].get("packages"), "reminders": state.get("reminders"),
+              "todos": state.get("todos")}
+
+    # Each list in turn
+    for kind, items in places.items():
+        # Each thing on it
+        for item in items or []:
+            # The one with that id
+            if str(item.get("id")) == str(item_id):
+                return kind, item.get("title") or item.get("text") or ""
+    return None, ""
+
+# Cross a thing off at once (it shows struck through everywhere Nestor reads Datebook) and tell the phone, which
+# catches up whenever it's next home; returns what was crossed off
+def cross_off(item_id, kind=None, now=None):
+    found, title = find_item(item_id, now)
+    kind = kind or found
+
+    # Only things on the lists
+    if not kind:
+        raise ValueError(f"nothing on the lists has id {item_id}")
+    crossoff.cross(kind, item_id, title, now)
+
+    # To-dos added here and not yet back from Datebook are only marked here; the rest go to the phone too
+    if not str(item_id).startswith("new-"):
+        add_action("done", f"{kind}:{item_id}", now=now)
+    return {"crossed_off": title, "kind": kind}
+
+# Bring a crossed-off thing back, here and on the phone; returns what came back
+def bring_back(item_id, kind=None, now=None):
+    found, title = find_item(item_id, now)
+    kind = kind or found or "todos"
+    crossoff.uncross(kind, item_id)
+
+    # The phone puts it back too (not for to-dos it hasn't seen yet)
+    if not str(item_id).startswith("new-"):
+        add_action("undone", f"{kind}:{item_id}", now=now)
+    return {"brought_back": title, "kind": kind}
+
+# Add a to-do (with an optional day, "2026-12-04"): it shows at once, and Datebook adds it when the phone is home
+def new_todo(title, day="", now=None):
+    todo = crossoff.add_todo(title, day, now)
+    add_action("todo", text=json.dumps({"title": todo["title"], "day": day}), now=now)
+    return todo
 
 # Save a new snapshot from Datebook (it replaces the last one) and wake everyone waiting for a change
 def save_state(snapshot, now=None):
@@ -168,14 +226,15 @@ def add_action(action, item_id=None, text=None, now=None):
     else:
         queued["item"] = item_id
 
-    # Add it and wake the phone's waiting request
+    # Add it (kept on disk when it must reach the phone) and wake the phone's waiting request
     with actions_changed:
         pending_actions.append(queued)
+        save_queue()
         actions_changed.notify_all()
     return queued
 
 # Hand the phone every waiting action, waiting up to wait_seconds for one to arrive; actions older than 10 minutes
-# are dropped instead
+# are dropped instead, except crossing off and to-dos, which wait as long as it takes
 def take_actions(wait_seconds, now=None):
     # Wait for an action unless some are waiting already
     with actions_changed:
@@ -184,8 +243,10 @@ def take_actions(wait_seconds, now=None):
             actions_changed.wait(max(0, min(wait_seconds, MAX_WAIT_SECONDS)))
         now = now or datetime.datetime.now()
         oldest = (now - datetime.timedelta(minutes=ACTION_MINUTES)).isoformat(timespec="seconds")
-        taken = [action for action in pending_actions if action["time"] >= oldest]
+        taken = [action for action in pending_actions
+                 if action["time"] >= oldest or action["action"] in KEPT_ACTIONS]
         pending_actions.clear()
+        save_queue()
     return taken
 
 # Read an ISO date or date-time from Datebook ("2026-11-20" or "2026-11-20T19:00"); None if it isn't one

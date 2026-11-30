@@ -398,8 +398,12 @@ def create_app(announcer, settings):
         body, error = read_body()
         action = body.get("action") if not error else ""
 
-        # Flip or flip on; anything else is refused
-        if action == "flip":
+        # Flip, flip on, or cross a thing off (or back on) the lists; anything else is refused
+        if action == "cross" and body.get("id") not in (None, ""):
+            crossed = bool(body.get("crossed"))
+            done = (datebook.bring_back if crossed else datebook.cross_off)(body["id"], body.get("kind") or None)
+            return jsonify(done)
+        elif action == "flip":
             wall_live.set_tweaks(flipped=not wall_live.tweaks()["flipped"], station="", station_until="")
         elif action == "flip_on":
             wall_live.set_tweaks(flipped=True, station="", station_until="")

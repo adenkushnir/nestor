@@ -197,7 +197,10 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
 .tsunder { font-size: 13px; color: var(--muted); }
 .tsunder.warn { color: var(--warn); }
 .tsearly { font-size: 13px; color: #9fd8ff; }
-.lcols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; height: 100%; }
+.lcols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 100%; }
+.crossed { opacity: 0.45; }
+.crossed b, .crossed .lt { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.7); }
+.todolabel { color: #b8f08f; }
 .lcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)); }
