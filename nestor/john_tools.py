@@ -24,6 +24,12 @@ from nestor.spoken import spoken_clock
 from nestor.spoken import spoken_moment
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
 TEXT = {"type": "string"}
+WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "train_stops", "scroll", "off", "wake",
+                "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
+WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
+                "trip": "trip", "lists": "lists", "trains": "trains", "playing": "playing", "music": "playing"}
+RAIL_NAMES = {"later today": "later", "later": "later", "trains": "trains", "men's foil": "foil", "foil": "foil",
+              "fencing": "foil", "music": "music", "now playing": "music"}
 # What a rule for John is made of: its category, words and when it applies (empty fields: any time)
 RULE_FIELDS = {"category": {"type": "string", "enum": list(john_rules.CATEGORIES)},
                "text": {"type": "string", "description": "The rule in plain words, like 'Never call me chief'"},
@@ -164,6 +170,20 @@ def tool_definitions():
              "assignments, trips and packages), the trains both ways, or what's playing; close closes it. It closes "
              "by itself after 30 seconds. Use it when asked to show something on the wall or screen.",
              {"view": {"type": "string", "enum": list(wall_live.WALL_VIEWS)}}),
+        tool("wall_control", "Work the wall display like a finger would, and more (anything a tap can do): open a "
+             "screen (target: week, weather, fencing, trip, lists, trains, playing), close what's open, flip_trains "
+             "(the Trains screen to the way back, or back again), trains_from (target: a station; the Trains screen "
+             "for it), list (target: bills, assignments, trips, packages, or all), week (target: next or this), "
+             "train_stops (target: a train's time like 4:40), scroll (target: up or down), off (the screen goes dark "
+             "for minutes, 60 if not said), wake (lights it up again, and shows the wall over the night clock), dim "
+             "(for minutes), bright (back to normal), hide (target: later today, trains, men's foil or music; hidden "
+             "until midnight), unhide, keep_on (no night clock until minutes from now, or midnight), undo (puts back "
+             "your last wall action), whats_on (what's on the wall now). Use it unasked when the wall clearly helps "
+             "an answer, e.g. open the Trains screen (flipped for the way back) when asked about trains; it glows "
+             "where it changed, so just say one short line about it.",
+             {"action": {"type": "string", "enum": list(WALL_ACTIONS)},
+              "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
+              "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}}),
         tool("plan_journey", "Plan how the user would get somewhere, step by step (walks, each train or bus with its "
              "stops and times, transfers, or a drive), and show it on the wall. Use it for 'show me the journey to X', "
              "'how would I get to X by bus', 'help me plan a trip to X using ...', and to re-plan for follow-ups "
@@ -246,6 +266,11 @@ class JohnTools:
         # Say what's ringing, so "stop" or "turn it off" makes sense
         if ringing:
             line += f" Ringing now: {timers.ring_line(ringing, now)}"
+        wall_line = wall_live.describe_screen(now)
+
+        # Say what's on the wall, so "close that" or "scroll down" make sense
+        if wall_line:
+            line += f" {wall_line}"
 
         # Memories only need saying once per conversation
         if first_turn:
@@ -331,6 +356,9 @@ class JohnTools:
             return json.dumps({"sent_to_datebook": plan, "phone": phone})
         elif name in ("john_rules", "add_john_rule", "edit_john_rule", "switch_john_rule", "remove_john_rule"):
             return self.rules(name, arguments)
+        elif name == "wall_control":
+            return json.dumps(self.wall(arguments["action"], str(arguments.get("target") or "").strip().lower(),
+                                        int(arguments.get("minutes") or 0)))
         elif name == "show_on_wall":
             return json.dumps({"shown": wall_live.show(arguments["view"])})
         elif name == "speak":
@@ -555,6 +583,88 @@ class JohnTools:
         level = max(0, min(100, percent)) / 100
         self.announcer.speaker.set_volume(level)
         return json.dumps({"percent": round(level * 100)})
+
+    # Work the wall like a finger would (see the wall_control tool); returns what was done (or what's on the wall), and
+    # remembers how to undo it
+    def wall(self, action, target, minutes):
+        now = datetime.datetime.now()
+        state = wall_live.tweaks(now)
+        midnight = datetime.datetime.combine(now.date() + datetime.timedelta(days=1), datetime.time())
+
+        # A time some minutes from now (or the usual number), as the tweaks keep it
+        def later(usual):
+            return (now + datetime.timedelta(minutes=minutes or usual)).isoformat(timespec="seconds")
+
+        # Look first, or undo; everything else changes the wall
+        if action == "whats_on":
+            return {"wall": wall_live.describe_screen(now) or "the wall hasn't said what it shows yet"}
+        elif action == "undo":
+            return {"undone": wall_live.undo_last() or "nothing to undo"}
+        elif action == "open" and target in WALL_SCREENS:
+            wall_live.show(WALL_SCREENS[target])
+            done, undo = f"opened the {target} screen", [("show", {"view": "close"})]
+        elif action == "close":
+            shown = wall_live.screen.get("open")
+            wall_live.show("close")
+            done, undo = "closed it", [("show", {"view": shown})] if shown in wall_live.WALL_VIEWS else []
+        elif action == "flip_trains":
+            wall_live.set_tweaks(flipped=not state["flipped"], station="", station_until="")
+            wall_live.show("trains")
+            done = "flipped the Trains screen " + ("back" if state["flipped"] else "to the way back")
+            undo = [("tweaks", {"flipped": state["flipped"]})]
+        elif action == "trains_from" and self.rail:
+            code = trains.find_station(self.rail.stations(), target)
+
+            # A station has to be found
+            if not code:
+                raise ValueError(f"no NJ Transit station matches {target}")
+            wall_live.set_tweaks(station=code, station_until=later(10))
+            wall_live.show("trains")
+            done, undo = f"opened the Trains screen for {target}", [("tweaks", {"station": "", "station_until": ""})]
+        elif action == "list":
+            key = target if target in ("bills", "assignments", "trips", "packages") else ""
+            wall_live.send("list", key=key)
+            done, undo = f"opened {target or 'the lists'}", [("show", {"view": "close"})]
+        elif action == "week":
+            ahead = target.startswith("next")
+            wall_live.send("week", ahead=ahead)
+            done, undo = f"opened {'next' if ahead else 'this'} week", [("show", {"view": "close"})]
+        elif action == "train_stops":
+            wall_live.send("stops", time=target)
+            done, undo = f"opened the stops for the {target}", [("stops", {"time": ""})]
+        elif action == "scroll":
+            way = "up" if target.startswith("up") else "down"
+            wall_live.send("scroll", way=way)
+            done, undo = f"scrolled {way}", [("scroll", {"way": "down" if way == "up" else "up"})]
+        elif action in ("off", "wake"):
+            wall_live.set_tweaks(off_until=later(60) if action == "off" else "")
+
+            # Waking also shows the wall over the night clock for a while
+            if action == "wake":
+                wall_live.send("wake")
+            done = f"turned the screen off for {minutes or 60} minutes" if action == "off" else "woke the wall"
+            undo = [("tweaks", {"off_until": state["off_until"]})]
+        elif action in ("dim", "bright"):
+            wall_live.set_tweaks(dim_until=later(60) if action == "dim" else "")
+            done = "dimmed the wall" if action == "dim" else "set it back to full brightness"
+            undo = [("tweaks", {"dim_until": state["dim_until"]})]
+        elif action in ("hide", "unhide") and target in RAIL_NAMES:
+            hidden = dict(state["hidden"])
+            hidden.pop(RAIL_NAMES[target], None)
+
+            # Hiding lasts until midnight
+            if action == "hide":
+                hidden[RAIL_NAMES[target]] = midnight.isoformat(timespec="seconds")
+            wall_live.set_tweaks(hidden=hidden)
+            done = f"{'hid' if action == 'hide' else 'brought back'} {target}"
+            undo = [("tweaks", {"hidden": state["hidden"]})]
+        elif action == "keep_on":
+            wall_live.set_tweaks(awake_until=later(0) if minutes else midnight.isoformat(timespec="seconds"))
+            done, undo = "kept the wall on", [("tweaks", {"awake_until": state["awake_until"]})]
+        else:
+            raise ValueError(f"can't {action} {target} on the wall".replace("  ", " "))
+        wall_live.remember(done, undo)
+        return {"done": done}
 
     # The next Rutgers buses from a stop (on a route, toward a stop, when given), with their live delays
     def next_buses(self, from_stop, route, to_stop):

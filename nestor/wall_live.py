@@ -1,10 +1,15 @@
 # The wall display's live feed: what has to show at once rather than at the next 20-second update. John's state (idle,
 # listening, thinking, talking, follow-up) for the edge glow and the hare's eyes, what's ringing (with its Stop and
-# Snooze card), the sleeping period (the night clock) with the first alarm, the timers counting down, and a bigger
-# screen John was asked to open.
+# Snooze card), the sleeping period (the night clock) with the first alarm, the timers counting down, a bigger screen
+# John was asked to open, and his commands for the wall (anything a tap can do, and more). The wall reports back what
+# it's showing, so John can see it; tweaks to the wall undo themselves, and his last action can be undone.
 import datetime
+import os
 import threading
 from nestor import timers
+from nestor.config import DATA_DIR
+from nestor.storage import read_json
+from nestor.storage import write_json
 JOHN_STATES = ("idle", "listening", "thinking", "talking", "followup")
 WALL_VIEWS = ("week", "weather", "fencing", "trip", "lists", "trains", "playing", "close")
 SHOWN_VIEWS = WALL_VIEWS + ("journey",)  # also John's journey preview, which comes with its own data
@@ -14,6 +19,15 @@ version = 0
 john_state = "idle"
 john_window = 0  # How long the follow-up John is in listens for (0 when he isn't)
 big_request = None  # The last bigger screen asked for: {"view": "week", "id": 3} (the id tells a new ask from an old)
+commands = []  # The last few commands for the wall, oldest first: {"action": "list", "args": {...}, "id": 7}
+command_id = 0
+KEPT_COMMANDS = 10
+screen = {}  # What the wall last said it shows (see describe_screen), with "at", when it said so
+TWEAKS_PATH = os.path.join(DATA_DIR, "wall_tweaks.json")
+RAIL_CARDS = ("later", "trains", "foil", "music")  # The rail's cards that can be hidden for the day
+COMMANDS = ("open", "close", "flip", "list", "stops", "scroll", "week", "off", "wake", "dim", "bright", "hide",
+            "unhide", "keep_on", "press", "glow")
+last_action = None  # John's last wall action and how to undo it: {"did": "...", "undo": [(action, args), ...]}
 
 # Tell everyone watching the feed that something changed
 def poke():
@@ -50,6 +64,113 @@ def show(view, data=None):
         big_request["data"] = data
     poke()
     return big_request
+
+# The wall's tweaks that undo themselves, and whether the trains screen is flipped (kept on disk): {"flipped": bool,
+# "off_until", "dim_until", "awake_until" (ISO times or ""), "hidden": {card: ISO until}, "station": code,
+# "station_until": ISO}
+def tweaks(now=None):
+    now = now or datetime.datetime.now()
+    saved = read_json(TWEAKS_PATH, {})
+    found = {"flipped": bool(saved.get("flipped")), "hidden": {}}
+
+    # Each timed tweak counts only until its time
+    for key in ("off_until", "dim_until", "awake_until", "station_until"):
+        until = saved.get(key) or ""
+        found[key] = until if until and datetime.datetime.fromisoformat(until) > now else ""
+    found["station"] = saved.get("station", "") if found["station_until"] else ""
+
+    # Hidden rail cards come back at their time
+    for card, until in (saved.get("hidden") or {}).items():
+        if datetime.datetime.fromisoformat(until) > now:
+            found["hidden"][card] = until
+    return found
+
+# Change the wall's tweaks (only the keys given), save them and tell the wall
+def set_tweaks(**changes):
+    saved = read_json(TWEAKS_PATH, {})
+    saved.update(changes)
+    write_json(TWEAKS_PATH, saved)
+    poke()
+
+# Send the wall a command (one of COMMANDS, with its arguments); returns it (the wall acts on each new id, so quick
+# commands in a row all arrive)
+def send(action, **args):
+    global commands, command_id
+
+    # Only the wall's own commands
+    if action not in COMMANDS:
+        raise ValueError(f"the wall has no {action!r} command")
+    command_id += 1
+    sent = {"action": action, "args": args, "id": command_id}
+    commands = (commands + [sent])[-KEPT_COMMANDS:]
+    poke()
+    return sent
+
+# Remember what the wall says it shows
+def report(shown):
+    global screen
+    screen = dict(shown or {}, at=datetime.datetime.now().isoformat(timespec="seconds"))
+
+# What's on the wall in a line for John: the screen that's open (its tab, train, page), the cards stacked, and any
+# tweak (off, dimmed, hidden cards, flipped trains); "" when the wall hasn't said
+def describe_screen(now=None):
+    now = now or datetime.datetime.now()
+    parts = []
+
+    # Nothing heard from the wall in the last 2 minutes
+    if not screen.get("at") or now - datetime.datetime.fromisoformat(screen["at"]) > datetime.timedelta(minutes=2):
+        return ""
+
+    # What's covering the wall
+    if screen.get("off"):
+        parts.append("the screen is off")
+    elif screen.get("night"):
+        parts.append("the night clock is showing")
+    elif screen.get("open"):
+        detail = ", ".join(str(value) for value in (screen.get("detail"), screen.get("closes")) if value)
+        parts.append(f"the {screen['open']} screen is open" + (f" ({detail})" if detail else ""))
+    else:
+        parts.append("the main wall is showing")
+
+    # Cards up, top first
+    if screen.get("cards"):
+        parts.append("cards up (top first): " + ", ".join(screen["cards"]))
+    state = tweaks(now)
+
+    # Tweaks in force
+    if state["dim_until"]:
+        parts.append("dimmed")
+    if state["hidden"]:
+        parts.append("hidden today: " + ", ".join(state["hidden"]))
+    if state["flipped"]:
+        parts.append("the Trains screen is flipped to the way back")
+    return "On the wall: " + "; ".join(parts) + "."
+
+# Remember John's last wall action and the commands that undo it
+def remember(did, undo):
+    global last_action
+    last_action = {"did": did, "undo": undo}
+
+# Undo John's last wall action; returns what was undone ("" when there's nothing)
+def undo_last():
+    global last_action
+
+    # Nothing to undo
+    if not last_action:
+        return ""
+    done = last_action
+    last_action = None
+
+    # Each step that puts it back
+    for action, args in done["undo"]:
+        # Tweaks are put back directly, screens are opened or closed, the rest are commands
+        if action == "tweaks":
+            set_tweaks(**args)
+        elif action == "show":
+            show(args["view"])
+        else:
+            send(action, **args)
+    return done["did"]
 
 # Wait until something changes (up to timeout seconds); returns the version now
 def wait(seen, timeout):
@@ -102,6 +223,6 @@ def live_state(announcer, now=None):
     ringing = data["ringing"]
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
-            "big": big_request}
+            "big": big_request, "commands": commands, "tweaks": tweaks(now)}
 # The feed hears about every change to the timers and the ringing
 timers.listeners.append(poke)

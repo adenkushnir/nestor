@@ -8,7 +8,8 @@ const NIGHT_COLOUR = "255, 176, 90";  // dim amber
 const NIGHT_BRIGHT = 0.22;
 let data = null;
 let fetchedAt = 0;
-let live = {john: "idle", ringing: null, sleeping: false, alarm: null, timers: []};
+let live = {john: "idle", ringing: null, sleeping: false, alarm: null, timers: [], commands: [],
+  tweaks: {flipped: false, hidden: {}, off_until: "", dim_until: "", awake_until: "", station: ""}};
 let wokeUntil = 0;
 let toastUntil = 0;
 const BIG_SECONDS = 30;  // A bigger screen closes by itself after this long
@@ -18,9 +19,15 @@ const BIG_VIEWS = {week: "days", weather: "weather", fencing: "fencing", trip: "
   trains: "trains", playing: "playing", journey: "journey"};  // John's names for the screens
 const JOURNEY_SECONDS = 60;  // John's journey stays open longer, and on while he's talking
 const FLIPS = {days: ["lists", "Lists ›"], lists: ["days", "‹ Week"]};  // Your week and Lists switch with one button
-const big = {open: null, closesAt: 0, list: "", train: ""};  // list: the Lists column opened; train: the stops shown
+const big = {open: null, closesAt: 0, list: "", train: "", weekAhead: false};  // list: the Lists column opened; train:
+// the stops shown; weekAhead: next week on the Week screen
 let autoOpened = "";  // The Next card whose trip screen opened by itself at leave time
 let bigSeen = null;  // The last bigger-screen request from John that was acted on
+let commandSeen = null;  // The last command from John that was acted on
+let reported = "";  // What the wall last told Nestor it shows
+let reportedAt = 0;
+const REPORT_SECONDS = 60;  // The wall tells Nestor what it shows at least this often
+const GLOW_MS = 1600;  // How long what John changed glows
 const OFFLINE_AFTER = 2;  // Updates missed in a row before the wall shows it's reconnecting
 let missed = 0;
 let offline = false;
@@ -100,11 +107,12 @@ function trainCard() {
   const board = data.trains;
   const title = board.title.replace(/ Penn Station| Station/g, "");
 
+  const label = `<span class="label">Trains · ${esc(title)}</span><span class="flipon" data-flipon="1">⇄</span>`;
+
   // An empty board means the trains are done for the night
   if (!board.rows.length) {
-    return `<div class="glass pad tapme" data-open="trains"><span class="label">Trains · ${esc(title)}</span>` +
-      '<div class="notrains">' +
-      "No more trains tonight</div></div>";
+    return `<div class="glass pad tapme" data-open="trains">${label}<div class="notrains">No more trains tonight` +
+      "</div></div>";
   }
   const rows = board.rows.map((train) => {
     const row = {gone: " gone", cancelled: " cancelled"}[train.state] || "";
@@ -112,8 +120,7 @@ function trainCard() {
     return `<div class="train${row}"><span class="tt">${esc(train.time)}</span><span class="muted">` +
       `${esc(train.track)}</span><span class="${colour}">${esc(train.status)}</span></div>`;
   }).join("");
-  return `<div class="glass pad tapme" data-open="trains"><span class="label">Trains · ${esc(title)}</span>` +
-    `<div style="margin-top:3px">${rows}</div></div>`;
+  return `<div class="glass pad tapme" data-open="trains">${label}<div style="margin-top:3px">${rows}</div></div>`;
 }
 
 // The men's foil card: this week's schedule, with LIVE for an event on now (no Watch or Results buttons)
@@ -178,7 +185,39 @@ function showToast(message) {
 // Is the night clock showing: in the sleeping period, unless a touch woke the wall for a while or a bigger screen is
 // open (it comes back once that closes)
 function nightShowing() {
-  return live.sleeping && Date.now() > wokeUntil && !big.open;
+  return live.sleeping && Date.now() > wokeUntil && !big.open && !untilNow(live.tweaks.awake_until);
+}
+
+// Return true if a tweak's time ("2026-11-30T23:00:00") is still to come
+function untilNow(iso) {
+  return Boolean(iso) && Date.now() < new Date(iso).getTime();
+}
+
+// Return true if John turned the screen off and no tap has woken it
+function isOff() {
+  return untilNow(live.tweaks.off_until) && Date.now() > wokeUntil;
+}
+
+// The screen off (black until its time; a tap shows the wall for 30 seconds) and dimmed
+function drawTweaks() {
+  const off = isOff();
+  document.getElementById("offscreen").classList.toggle("on", off);
+  document.getElementById("dimmer").classList.toggle("on", untilNow(live.tweaks.dim_until));
+  wall.night = wall.night || off;  // the scene rests while the screen is off
+}
+
+// Make what John changed glow aqua for a moment
+function glow(selector) {
+  const element = document.querySelector(selector);
+
+  // Nothing to glow when it isn't there
+  if (!element) {
+    return;
+  }
+  element.classList.remove("johnglow");
+  void element.offsetWidth;  // starts the glow again
+  element.classList.add("johnglow");
+  setTimeout(() => element.classList.remove("johnglow"), GLOW_MS);
 }
 
 // The night clock: black, with the time and the first alarm in dim amber (brighter while something rings, with its
@@ -216,14 +255,15 @@ function renderCards() {
   const later = `<div class="glass pad stack tapme${below > 1 ? " tight" : ""}" data-open="days" ` +
     'style="flex:1;gap:2px;min-height:0;overflow:hidden">' +
     `<div class="row"><span class="label">Later today</span>${header}</div>${laterRows()}</div>`;
-  const rail = later + (data.trains ? trainCard() : "") + (data.foil.length ? foilCard() : "") +
-    (data.music ? musicCard() : "");
+  const hidden = live.tweaks.hidden || {};  // rail cards John hid for the day
+  const rail = (hidden.later ? "" : later) + (data.trains && !hidden.trains ? trainCard() : "") +
+    (data.foil.length && !hidden.foil ? foilCard() : "") + (data.music && !hidden.music ? musicCard() : "");
   document.getElementById("cards").classList.toggle("offline", offline);
   document.getElementById("cards").innerHTML = '<div style="position:absolute;inset:10px;display:grid;' +
     'grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px">' +
     `<div class="stack" style="justify-content:space-between;padding:6px 6px 0">${clock}` +
     `${live.ringing ? ringCard() : data.next ? nextCard(data.next) : freeCard()}</div>` +
-    `<div class="stack">${rail}</div></div>`;
+    `<div class="stack" id="rail">${rail}</div></div>`;
   showClock();
 }
 
@@ -233,6 +273,8 @@ function showClock() {
   const now = new Date();
   const clock = document.getElementById("clock");
   drawNight();
+  drawTweaks();
+  reportScreen();
 
   // The toast goes after its time
   if (toastUntil && Date.now() > toastUntil) {
@@ -328,9 +370,9 @@ async function ringButton(what) {
   }
 }
 
-// The week screen: today in full (what's done faded), then the next 6 days
+// The week screen: today in full (what's done faded), then the next 6 days; or next week, from a week today
 function daysView() {
-  const week = data.big.week;
+  const week = big.weekAhead && data.big.week_next ? data.big.week_next : data.big.week;
   const today = week.today.map((row) => `<div class="bev${row.past ? " past" : ""}"><span class="bt">` +
     `${esc(row.time)}</span><span class="grow"><b>${esc(row.title)}</b>` +
     `${row.tag ? `<span class="chip">${esc(row.tag)}</span>` : ""}` +
@@ -340,7 +382,7 @@ function daysView() {
   const days = week.days.map((day) => `<div class="bday"><span class="bdname">${esc(day.day)}</span>` +
     `<span class="grow">${day.items.length ? day.items.map(esc).join("<br>") : '<span class="muted">Nothing on</span>'}` +
     "</span></div>").join("");
-  return `<div class="bcols"><div><span class="label">Today · ${esc(week.today_name)}</span>` +
+  return `<div class="bcols"><div><span class="label">${week.ahead ? "" : "Today · "}${esc(week.today_name)}</span>` +
     `${today || '<div class="muted" style="margin-top:6px">Nothing today</div>'}</div>` +
     `<div><span class="label">Coming up</span>${days}</div></div>`;
 }
@@ -495,7 +537,11 @@ function bigTitle(kind) {
   if (kind === "trip") {
     return esc(data.big.trip.title);
   } else if (kind === "trains") {
-    return `Trains · ${esc(data.big.trains.station)}`;
+    const flipped = data.big.trains.flipped ? '<span class="flipchip">⇄ way back</span>' : "";
+    return `Trains · ${esc(data.big.trains.station)}${flipped}<button class="ghost flipbtn" type="button" ` +
+      'data-flipscreen="1">⇄</button>';
+  } else if (kind === "days" && big.weekAhead) {
+    return "Next week";
   }
   return BIG_TITLES[kind];
 }
@@ -528,6 +574,7 @@ function openBig(kind) {
   big.open = kind;
   big.list = "";
   big.train = "";
+  big.weekAhead = false;
   big.closesAt = Date.now() + (kind === "journey" ? JOURNEY_SECONDS : BIG_SECONDS) * 1000;
   wall.bigOpen = true;
   renderBig();
@@ -591,6 +638,101 @@ function drawBig() {
   }
 }
 
+// What the open screen is showing, in a few words for John: the list or train opened, next week, the station
+function screenDetail() {
+  const trains = data && data.big.trains;
+
+  // Name the part of the screen that's open
+  if (big.open === "lists" && big.list) {
+    return `${big.list} open`;
+  } else if (big.open === "trains" && big.train) {
+    return `stops of train ${big.train}`;
+  } else if (big.open === "trains" && trains) {
+    return `${trains.station}${trains.flipped ? ", flipped to the way back" : ""}`;
+  } else if (big.open === "days" && big.weekAhead) {
+    return "next week";
+  }
+  return "";
+}
+
+// Tell Nestor what the wall shows (when it changes, and every minute), so John can see it
+function reportScreen() {
+  const name = Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
+  const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(), cards: []};
+  const text = JSON.stringify(shown);
+
+  // Only a change, or a minute gone by
+  if (text === reported && Date.now() - reportedAt < REPORT_SECONDS * 1000) {
+    return;
+  }
+  reported = text;
+  reportedAt = Date.now();
+  shown.closes = big.open ? `closes in ${Math.max(0, Math.ceil((big.closesAt - Date.now()) / 1000))} s` : "";
+  fetch("/wall/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(shown),
+    signal: AbortSignal.timeout(10000)}).catch(() => {});
+}
+
+// Turn the Trains screen around (its title's ⇄), or open it the way back (the rail card's ⇄): Nestor fetches the
+// other station's board, then the screen shows it
+async function flipTrains(action, open) {
+  // A failed call says so rather than nothing
+  try {
+    await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action}), signal: AbortSignal.timeout(10000)});
+    await refresh();
+
+    // Open it, or redraw the one that's open
+    if (open) {
+      openBig("trains");
+    } else {
+      renderBig();
+    }
+    glow(".bigcard");
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
+
+// Do what John asked on the wall, like a tap would, and glow what changed
+function runCommand(command) {
+  const args = command.args || {};
+
+  // Each command by name
+  if (command.action === "list") {
+    openBig("lists");
+    big.list = args.key || "";
+    renderBig();
+    glow(".bigcard");
+  } else if (command.action === "week") {
+    openBig("days");
+    big.weekAhead = Boolean(args.ahead);
+    renderBig();
+    glow(".bigcard");
+  } else if (command.action === "stops") {
+    // The Trains screen opens first when it isn't
+    if (big.open !== "trains") {
+      openBig("trains");
+    }
+    const all = big.open === "trains" ? data.big.trains.ways.flatMap((way) => way.trains) : [];
+    const wanted = String(args.time || "").trim();
+    const train = all.find((item) => wanted && item.time.startsWith(wanted.replace(/\s*(am|pm)$/i, "")));
+    big.train = train ? train.id : "";
+    renderBig();
+    glow(".bigcard");
+  } else if (command.action === "scroll") {
+    const body = document.querySelector(".bigbody");
+
+    // Only an open screen scrolls
+    if (body) {
+      body.scrollBy({top: (args.way === "up" ? -1 : 1) * body.clientHeight * 0.8, behavior: "smooth"});
+      big.closesAt = Date.now() + BIG_SECONDS * 1000;
+    }
+  } else if (command.action === "wake") {
+    wokeUntil = Date.now() + WAKE_SECONDS * 1000;
+    showClock();
+  }
+}
+
 // Stop John wherever he is in a conversation (a tap anywhere while he listens, thinks or talks)
 async function stopJohn() {
   // A failed call says so rather than nothing
@@ -611,15 +753,24 @@ function onTap(event) {
   const list = event.target.closest("[data-list]");
   const stops = event.target.closest("[data-stops]");
   const flip = event.target.closest("[data-flip]");
+  const flipOn = event.target.closest("[data-flipon]");
+  const flipScreen = event.target.closest("[data-flipscreen]");
 
-  // While John is busy any tap stops him; otherwise a ring button, Close, a card that opens its screen, or the night
-  // clock
-  if (wall.john !== "idle") {
+  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
+  // button, Close, a ⇄, a card that opens its screen, or the night clock
+  if (isOff()) {
+    wokeUntil = Date.now() + WAKE_SECONDS * 1000;
+    drawTweaks();
+  } else if (wall.john !== "idle") {
     stopJohn();
   } else if (button) {
     ringButton(button.dataset.ring);
   } else if (close) {
     closeBig();
+  } else if (big.open === "trains" && flipScreen) {
+    flipTrains("flip", false);
+  } else if (flipOn && !big.open) {
+    flipTrains("flip_on", true);
   } else if (big.open && flip) {
     openBig(flip.dataset.flip);
   } else if (big.open && (list || stops)) {
@@ -678,6 +829,32 @@ function followLive() {
       } else {
         openBig(BIG_VIEWS[request.view]);
       }
+      glow(".bigcard");
+    }
+    const commands = live.commands || [];
+
+    // New commands from John act on the wall (ones sent before the page loaded are only noted)
+    if (commandSeen === null) {
+      commandSeen = commands.length ? commands[commands.length - 1].id : 0;
+    } else {
+      // Each new one, oldest first
+      for (const command of commands.filter((item) => item.id > commandSeen)) {
+        commandSeen = command.id;
+        runCommand(command);
+      }
+    }
+    const tweaksBefore = before.tweaks || {};
+    const tweaks = live.tweaks || {};
+
+    // Hidden cards change the rail, which glows
+    if (data && JSON.stringify(tweaksBefore.hidden) !== JSON.stringify(tweaks.hidden)) {
+      renderCards();
+      glow("#rail");
+    }
+
+    // A flipped Trains screen or another station needs its new board, then the open screen is drawn again
+    if (data && (tweaksBefore.flipped !== tweaks.flipped || tweaksBefore.station !== tweaks.station)) {
+      refresh().then(() => big.open === "trains" && renderBig());
     }
     showClock();
   });

@@ -9,6 +9,7 @@ from nestor import journeys
 from nestor import reminders
 from nestor import spotify
 from nestor import trains
+from nestor import wall_live
 from nestor import weather
 WEATHER_MINUTES = 10  # How long a weather answer is used before asking Open-Meteo again
 TRAIN_MINUTES = 2  # How long a departure board is used before asking NJ Transit again
@@ -449,15 +450,22 @@ def screen_train(train, end_code, picked):
                        for stop in stops])
 
 # The Trains screen: the trip's first station both ways, trains toward the trip's end on the left and the other way
-# on the right (named by where most of them go), with the trains picked for your plans lit
-def trains_screen(board, trip, trip_names, picked, now):
+# on the right (named by where most of them go), with the trains picked for your plans lit; flipped when it's the way
+# back; a station on its own (no trip end) lists its next trains in one column
+def trains_screen(board, trip, trip_names, picked, now, flipped=False):
     coming = [train for train in board if train["departs"] and train["departs"] > now - datetime.timedelta(minutes=1)]
+
+    # Any station: its next trains, wherever they go
+    if not trip[1]:
+        return {"station": (trip_names.get("from_name") or trip[0]).replace(" Station", ""), "flipped": False,
+                "ways": [{"name": "Next trains", "trains": [screen_train(train, "", picked)
+                                                             for train in coming[:BOARD_ROWS * 2]]}]}
     toward = [train for train in coming if trains.arrival_at(train, trip[1])][:BOARD_ROWS]
     other = [train for train in coming if not trains.arrival_at(train, trip[1])][:BOARD_ROWS]
     ends = [train["destination"] for train in other if train["destination"]]
     other_name = max(set(ends), key=ends.count) if ends else "the other way"
     to_name = (trip_names.get("to_name") or trip[1]).replace(" Penn Station", "").replace(" Station", "")
-    return {"station": (trip_names.get("from_name") or trip[0]).replace(" Station", ""),
+    return {"station": (trip_names.get("from_name") or trip[0]).replace(" Station", ""), "flipped": flipped,
             "ways": [{"name": f"Toward {to_name}",
                       "trains": [screen_train(train, trip[1], picked) for train in toward]},
                      {"name": f"Toward {other_name}", "trains": [screen_train(train, "", picked) for train in other]}]}
@@ -487,6 +495,37 @@ class Wall:
         self.board_at = None
         self.board_trip = None
         self.left = None
+        # Other stations' boards for the Trains screen (the way back, any station): code → (when fetched, board)
+        self.other = {}
+
+    # The Trains screen's trip: the saved one, the way back when it's flipped, or a station John was asked about (its
+    # names too); and the board for its first station
+    def screen_trains(self, trip, trip_names, board, now):
+        view = wall_live.tweaks(now)
+        names = dict(trip_names)
+
+        # A station asked about, the way back, or the usual trip
+        if view["station"] and self.rail:
+            screen_trip = (view["station"], "")
+            names = {"from_name": self.rail.stations().get(view["station"], view["station"])}
+        elif view["flipped"]:
+            screen_trip = (trip[1], trip[0])
+            names = {"from_name": trip_names.get("to_name") or trip[1],
+                     "to_name": trip_names.get("from_name") or trip[0]}
+        else:
+            return trip, names, board, False
+
+        at, kept = self.other.get(screen_trip[0], (None, []))
+
+        # Another station's board, asked for again every few minutes
+        if not at or now - at >= datetime.timedelta(minutes=TRAIN_MINUTES):
+            # A failed check keeps the last board
+            try:
+                kept = self.rail.departures(screen_trip[0])
+            except Exception as error:
+                log.warning("The Trains screen's board didn't update: %s", error)
+            self.other[screen_trip[0]] = (now, kept)
+        return screen_trip, names, kept, bool(view["flipped"] and not view["station"])
 
     # Today's weather, asked for again every few minutes (the last answer is kept if Open-Meteo doesn't answer)
     def current_weather(self, now):
@@ -548,6 +587,8 @@ class Wall:
             trip = (trip_names.get("from") or self.settings.get("train_from", ""),
                     trip_names.get("to") or self.settings.get("train_to", ""))
             board = self.current_board(trip, now)
+            screen_trip, screen_names, screen_board, flipped = self.screen_trains(trip, trip_names, board, now) if (
+                self.rail and trip[0] and trip[1]) else (trip, trip_names, board, False)
             left = self.left
             hours = self.hours
         rows = train_rows(board, trip[1], left, now) if trip[1] else []
@@ -575,8 +616,9 @@ class Wall:
                     "fencing": foil_screen(snapshot.get("fencing"), now),
                     "trip": trip_screen(event, board, now),
                     "lists": lists_screen(snapshot.get("lists"), now),
-                    "trains": trains_screen(board, trip, trip_names, picked, now) if trip[0] and trip[1] and self.rail
-                    else None,
+                    "trains": trains_screen(screen_board, screen_trip, screen_names, picked, now, flipped) if trip[0]
+                    and trip[1] and self.rail else None,
+                    "week_next": next_week_screen(snapshot, now),
                     "journey": journeys.wall_screen(now)},
             "chip_temp": chip_temperature(),
         }
@@ -779,6 +821,14 @@ def week_screen(snapshot, now, nestor_reminders):
             "today": [{"time": time, "title": title, "place": place, "leave": leave, "bring": bring, "tag": tag,
                        "past": past} for key, time, title, place, leave, bring, tag, past in rows],
             "days": days}
+
+# The Week screen for next week: seven days from a week today, the first one in full ("Mon Dec 7"), nothing past
+def next_week_screen(snapshot, now):
+    first = datetime.datetime.combine(now.date() + datetime.timedelta(days=7), datetime.time())
+    week = week_screen(snapshot, first, [])
+    week["today_name"] = f"{first.strftime('%a %b')} {first.day}"
+    week["ahead"] = True
+    return week
 
 # The men's foil screen: this week's events by day, LIVE with today's stage, its place among the stages and its
 # stream times (just the schedule)

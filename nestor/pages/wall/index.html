@@ -229,6 +229,17 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
 .fstage { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); }
 .fstage.done { opacity: 0.5; }
 .fstage.now { background: #ff5a6e; border-color: #ff5a6e; color: #fff; font-weight: 700; }
+.johnglow { box-shadow: 0 0 0 3px #5adbea, 0 0 26px rgba(90, 219, 234, 0.85) !important; transition: box-shadow 0.3s; }
+.offscreen { position: absolute; inset: 0; z-index: 40; display: none; background: #000; }
+.offscreen.on { display: block; }
+.dimmer { position: absolute; inset: 0; z-index: 35; display: none; background: rgba(0, 0, 0, 0.55);
+  pointer-events: none; }
+.dimmer.on { display: block; }
+.flipon { display: inline-block; margin-left: 4px; padding: 0 8px; font-size: 14px; font-weight: 700; color: #9fd8ff; }
+.flipbtn { height: 30px; padding: 0 12px; font-size: 15px; margin-left: 10px; vertical-align: 2px; }
+.flipchip { margin-left: 8px; font-size: 11px; font-weight: 700; color: #ffd59a; vertical-align: 3px;
+  background: rgba(255, 190, 106, 0.18); border: 1px solid rgba(255, 190, 106, 0.5); border-radius: 999px;
+  padding: 1px 8px; }
 </style>
 </head>
 <body>
@@ -244,6 +255,8 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
   <div class="layer flash" id="flash"></div>
   <div class="bigview" id="big"></div>
   <div class="nightclock" id="night"></div>
+  <div class="dimmer" id="dimmer"></div>
+  <div class="offscreen" id="offscreen"></div>
   <div class="walltoast" id="wallToast" role="status"></div>
   <canvas class="layer edgecanvas" id="edgeglow" width="800" height="480" aria-hidden="true"></canvas>
 </div>

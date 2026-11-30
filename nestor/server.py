@@ -370,6 +370,43 @@ def create_app(announcer, settings):
     def wall_state():
         return refuse_unpaired() or jsonify(wall.state())
 
+    # What the wall shows right now (it sends this whenever it changes), so John can see it
+    @app.post("/wall/screen")
+    def wall_screen_report():
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices may report
+        if refused:
+            return refused
+        body, error = read_body()
+
+        # A body that isn't a JSON object is refused
+        if error:
+            return error
+        wall_live.report(dict(body))
+        return jsonify(ok=True)
+
+    # A tap on the wall that changes Nestor's side: "flip" turns the Trains screen around (its title's ⇄), "flip_on"
+    # opens it the way back (the rail card's ⇄); answers {"flipped"}
+    @app.post("/wall/act")
+    def wall_act():
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices may act
+        if refused:
+            return refused
+        body, error = read_body()
+        action = body.get("action") if not error else ""
+
+        # Flip or flip on; anything else is refused
+        if action == "flip":
+            wall_live.set_tweaks(flipped=not wall_live.tweaks()["flipped"], station="", station_until="")
+        elif action == "flip_on":
+            wall_live.set_tweaks(flipped=True, station="", station_until="")
+        else:
+            return error or (jsonify(error="action must be flip or flip_on"), 400)
+        return jsonify(flipped=wall_live.tweaks()["flipped"])
+
     # Stop John mid-conversation (a tap anywhere on the wall while he listens, thinks or talks); answers {"stopped"}
     @app.post("/john/stop")
     def stop_john():
