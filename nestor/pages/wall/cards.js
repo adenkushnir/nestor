@@ -33,6 +33,10 @@ const GLOW_MS = 1600;  // How long what John changed glows
 // John's cards up on the wall, top last: {card (as Nestor sends it), closesAt (0: no time), keepUp}
 const cardStack = [];
 const FACT_MS = 30000;  // a fact card closes after this long
+const TIME_PIECES = ["clock", "countdown", "days_until", "timer"];  // pieces that change every second
+const CUSTOM_GUARD = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src ' +
+  "'unsafe-inline'; style-src 'unsafe-inline'; img-src data:\">";  // custom code gets no internet
+let drawnCard = "";  // the top card as last drawn, so unchanged ones aren't drawn again
 const LAST_HOUR_MS = 3600000;  // a countdown stays up in its last hour
 
 // How long from now a card stays up: 30 seconds for a fact (or a live card that's over, a countdown more than an hour
@@ -163,6 +167,19 @@ function pieceHtml(piece) {
   } else if (piece.type === "days_until") {
     const days = Math.ceil((new Date(piece.to).getTime() - Date.now()) / 86400000);
     return `<div class="cbig">${Number.isNaN(days) ? "…" : Math.max(0, days)}<small> days</small></div>${label}`;
+  } else if (piece.type === "chart") {
+    const values = (piece.points || []).map((point) => point[1]);
+    const low = Math.min(...values);
+    const spread = (Math.max(...values) - low) || 1;
+    const path = values.map((value, index) => `${(index * 300 / Math.max(1, values.length - 1)).toFixed(0)},` +
+      `${(80 - (value - low) * 70 / spread).toFixed(0)}`).join(" ");
+    return values.length ? `<svg class="cchart" viewBox="0 0 300 90"><polyline points="${path}"/></svg>${label}` :
+      `<div class="muted">No history yet</div>${label}`;
+  } else if (piece.type === "picture") {
+    return piece.src ? `<img class="cpic" src="${esc(piece.src)}" alt="">` : "";
+  } else if (piece.type === "custom") {
+    return `<iframe class="ccustom" sandbox="allow-scripts" srcdoc="${esc(CUSTOM_GUARD + (piece.html || ""))}">` +
+      "</iframe>";
   } else if (piece.type === "timer") {
     const chip = timerChip(piece);
     const left = chip ? untilText(chip.ends) : `${piece.minutes || ""}:00`;
@@ -181,9 +198,18 @@ function drawCards() {
   // Nothing up: empty
   if (!top) {
     layer.innerHTML = "";
+    drawnCard = "";
     return;
   }
   const card = top.card;
+  const look = JSON.stringify([card, top.keepUp, cardStack.length]);
+  const moving = card.pieces.some((piece) => TIME_PIECES.includes(piece.type));
+
+  // A card that hasn't changed (and has nothing ticking) stays as drawn, so custom code isn't restarted
+  if (look === drawnCard && !moving) {
+    return;
+  }
+  drawnCard = look;
   const under = cardStack.length > 1 ? `<span class="cstack">+${cardStack.length - 1}</span>` : "";
   const asOf = card.updated ? `as of ${esc(card.updated.slice(11, 16))} · ` : "";
   const failed = card.error ? `<div class="muted small">${asOf}couldn't update</div>` : "";
@@ -194,6 +220,13 @@ function drawCards() {
     `<button class="ghost" type="button" data-ckeep="1">${top.keepUp ? "Kept up" : "Keep up"}</button>` +
     `<button class="ghost" type="button" data-cfav="1">${card.favourite ? "★" : "☆"} Favourite</button>` +
     "</div></div>";
+  const custom = card.pieces.filter((piece) => piece.type === "custom");
+
+  // Custom code gets the card's values once it has loaded
+  layer.querySelectorAll(".ccustom").forEach((frame, index) => {
+    frame.addEventListener("load", () => frame.contentWindow.postMessage({values: (custom[index] || {}).values || {}},
+      "*"));
+  });
 }
 
 // Close cards whose time is up (kept-up ones close at bedtime), then redraw the top one (its clocks move on)

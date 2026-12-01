@@ -471,7 +471,12 @@ connector the Claude app starts by itself. A chat can then:
 - speak on the speaker (held until morning in the sleeping period), and set reminders, timers and alarms;
 - check trains and the briefing;
 - control the lights, with the same back-and-forth over moods as John, and Spotify;
-- set [John's rules](#johns-rules) for how he talks, shown as an artifact page.
+- set [John's rules](#johns-rules) for how he talks, shown as an artifact page;
+- work the wall like John does, and make bigger wall cards: several pieces and sources, charts over the week and
+  pictures. Claude shows two or three layouts in the chat, then your pick on a picture of the wall, and only puts it
+  up when you say "push it" (the previews stay in that chat). When the kit can't draw something, Claude asks before
+  writing custom code, every time; custom code is boxed in on the wall with no internet of its own, and gets the
+  card's values from Nestor.
 
 John's memory stays John's: chats can't read or change it. The connector passes every call to Nestor's web API, so
 Nestor has to be running.

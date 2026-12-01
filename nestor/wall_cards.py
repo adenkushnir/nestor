@@ -5,6 +5,7 @@
 # after 30 days unless they're favourites. Cards can pop up on a schedule or before a Datebook plan, with a soft
 # chime, never at night. Ideas John couldn't make are kept for later.
 import datetime
+import html
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+import zoneinfo
 from nestor import datebook
 from nestor import john_rules
 from nestor import timers
@@ -26,7 +28,13 @@ from nestor.storage import write_json
 CARDS_PATH = os.path.join(DATA_DIR, "wall_cards.json")
 KIND_COLOURS = {"clock": "#5adbea", "live": "#ff5a6e", "countdown": "#ffbe6a", "timer": "#8bdc5c", "fact": "#52c0f6",
                 "plan": "#b9a6ff", "weather": "#9fd8ff", "list": "#eef5ff", "other": "#eef5ff"}
-PIECES = ("big", "line", "list", "score", "bar", "clock", "countdown", "days_until", "timer")
+PIECES = ("big", "line", "list", "score", "bar", "clock", "countdown", "days_until", "timer", "chart", "picture",
+          "custom")  # custom only from Claude Desktop, after Aden says yes
+IMAGES_DIR = os.path.join(DATA_DIR, "card_images")  # pictures downloaded for cards
+PICTURE_BYTES = 1024 * 1024  # the biggest picture a card may use
+PICTURE_KINDS = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
+CUSTOM_CHARACTERS = 20000  # the most code a custom piece may have
+CHART_POINTS = 60  # points a chart draws, at most
 SOURCES = ("none", "weather", "plan", "scores", "web")
 DAILY_WEB_CAP = 100  # web refreshes a day, across all cards
 LIVE_AT_ONCE = 3  # live cards that refresh at the same time
@@ -62,9 +70,9 @@ def find_card(store, wanted):
     partial = [card for card in store["cards"] if wanted and wanted in card["name"].lower()]
     return (exact or partial or [None])[0]
 
-# A card John described (JSON text or a dict) checked and tidied: name, kind, size, pieces, source and pace; raises
-# ValueError saying what's wrong
-def check_spec(spec):
+# A card John described (JSON text or a dict) checked and tidied: name, kind, size, pieces, source and pace; custom
+# pieces only when allowed (Claude Desktop) and Aden said yes ("asked": true); raises ValueError saying what's wrong
+def check_spec(spec, allow_custom=False):
     spec = json.loads(spec) if isinstance(spec, str) else dict(spec or {})
     name = str(spec.get("name") or "").strip()
     kind = spec.get("kind") or "other"
@@ -83,17 +91,61 @@ def check_spec(spec):
 
     # Each piece must be one of the kit's
     for piece in pieces:
-        # Only the kit's pieces
+        # Only the kit's pieces; custom code only from Desktop with Aden's yes, and not too long
         if not isinstance(piece, dict) or piece.get("type") not in PIECES:
             raise ValueError(f"each piece needs a type from {', '.join(PIECES)}")
+        elif piece["type"] == "custom" and not (allow_custom and spec.get("asked") is True):
+            raise ValueError("custom code needs Aden's OK first: ask him, then send \"asked\": true (Claude Desktop "
+                             "only)")
+        elif piece["type"] == "custom" and len(str(piece.get("html") or "")) > CUSTOM_CHARACTERS:
+            raise ValueError(f"custom code must be under {CUSTOM_CHARACTERS} characters")
     every = int(spec.get("every_minutes") or (0 if source.get("type", "none") == "none" else 2))
     return {"name": name[:40], "kind": kind, "size": "sheet" if spec.get("size") == "sheet" else "side",
             "pieces": pieces[:12], "source": source, "every": max(1, every) if source.get("type") != "none" else 0}
 
-# Make a card (or update the one with that name, unless "new" asks for a second); returns it
-def make_card(spec, made_by="john", new=False, now=None):
+# Download a picture for a card (http or https, a real PNG, JPEG, GIF or WebP up to 1 MB) into data/, named by its
+# address; returns the wall's address for it; raises ValueError when it isn't a usable picture
+def fetch_picture(url):
+    # Only web addresses
+    if not str(url).startswith(("http://", "https://")):
+        raise ValueError("a picture needs an http or https address")
+    name = uuid.uuid5(uuid.NAMESPACE_URL, url).hex[:16]
+    found = [entry for entry in os.listdir(IMAGES_DIR) if entry.startswith(name)] if os.path.isdir(IMAGES_DIR) else []
+
+    # Downloaded before: use it
+    if found:
+        return f"/wall/card-image/{found[0]}"
+
+    # A picture that can't be fetched says so
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Nestor"}), timeout=15) as reply:
+            data = reply.read(PICTURE_BYTES + 1)
+    except OSError as error:
+        raise ValueError(f"the picture couldn't be downloaded: {error}")
+    kind = next((ending for magic, ending in PICTURE_KINDS.items() if data.startswith(magic)), None)
+
+    # Only real pictures, and not too big
+    if not kind or (kind == "webp" and data[8:12] != b"WEBP"):
+        raise ValueError("that address isn't a PNG, JPEG, GIF or WebP picture")
+    elif len(data) > PICTURE_BYTES:
+        raise ValueError("that picture is over 1 MB")
+    os.makedirs(IMAGES_DIR, exist_ok=True)
+    file_name = f"{name}.{kind}"
+    with open(os.path.join(IMAGES_DIR, file_name), "wb") as saved:
+        saved.write(data)
+    return f"/wall/card-image/{file_name}"
+
+# Make a card (or update the one with that name, unless "new" asks for a second; custom code only when allowed);
+# pictures are downloaded first; returns it
+def make_card(spec, made_by="john", new=False, now=None, allow_custom=False):
     now = now or datetime.datetime.now()
-    card = check_spec(spec)
+    card = check_spec(spec, allow_custom)
+
+    # Each picture is downloaded and checked
+    for piece in card["pieces"]:
+        # Only pictures with an address
+        if piece["type"] == "picture" and piece.get("url"):
+            piece["src"] = fetch_picture(piece["url"])
 
     # One change to the store at a time
     with lock:
@@ -183,6 +235,14 @@ def wall_card(card, now=None):
     pieces = [{key: filled(value, values) for key, value in piece.items()} for piece in card["pieces"]]
     stays = "fact"
 
+    # Charts get their points from the week's history; custom pieces get the values themselves
+    for piece in pieces:
+        # Each piece that needs more than its text
+        if piece["type"] == "chart":
+            piece["points"] = chart_points(card.get("history") or [], piece.get("field", ""))
+        elif piece["type"] == "custom":
+            piece["values"] = values
+
     # How long it stays up, by kind
     if card["kind"] == "live" and not live_over(card, now):
         stays = "live"
@@ -192,6 +252,22 @@ def wall_card(card, now=None):
             "size": card["size"], "pieces": pieces, "stays": stays, "favourite": card.get("favourite", False),
             "scheduled": bool(card.get("schedules")), "updated": card.get("refreshed", ""),
             "error": card.get("error", ""), "summary": summary(card)}
+
+# A chart's points from a card's history: [time, number] for one field, at most 60, spread evenly over the week
+def chart_points(history, field):
+    points = []
+
+    # Each saved value that's a number
+    for stamp, values in history:
+        number = re.sub(r"[^\d.\-]", "", str((values or {}).get(field, "")))
+
+        # Only numbers
+        try:
+            points.append([stamp, float(number)])
+        except ValueError:
+            continue
+    step = max(1, -(-len(points) // CHART_POINTS))  # rounded up, so the points cover the whole week
+    return points[::step][-CHART_POINTS:]
 
 # A card's value in a few words, for its tile on the Cards screen and for John ("5:42 AM", "87–91", "11°")
 def summary(card):
@@ -242,6 +318,173 @@ def show_card(wanted, chime=None, now=None):
     if chime:
         chime()
     return shown
+
+# How long until a time, as a countdown reads ("2 d 4 h", "4 h 12 min", "12 min", "Now")
+def until_text(target, now):
+    left = int((target - now).total_seconds())
+
+    # Days, hours or minutes as they suit
+    if left <= 0:
+        return "Now"
+    elif left >= 86400:
+        return f"{left // 86400} d {left % 86400 // 3600} h"
+    elif left >= 3600:
+        return f"{left // 3600} h {left % 3600 // 60} min"
+    return f"{left // 60} min"
+
+# One piece as the preview draws it (the same look as the wall's own drawing, worked out once)
+def preview_piece(piece, now):
+    escape = html.escape
+    kind = piece["type"]
+    label = f'<div class="muted">{escape(str(piece.get("label", "")))}</div>' if piece.get("label") else ""
+
+    # Each kind of piece its own way
+    if kind == "big":
+        return f'<div class="cbig">{escape(str(piece.get("text", "")))}<small>{escape(str(piece.get("unit", "")))}' \
+               f"</small></div>{label}"
+    elif kind == "line":
+        return f'<div class="cline">{escape(str(piece.get("text", "")))}</div>'
+    elif kind == "list":
+        return '<div class="clist">' + "".join(f"<div>{escape(str(item))}</div>" for item in piece.get("items") or []) \
+               + "</div>"
+    elif kind == "score":
+        return f'<div class="cscore"><span>{escape(str(piece.get("left", "")))}</span><b>' \
+               f'{escape(str(piece.get("left_score", "")))} – {escape(str(piece.get("right_score", "")))}</b><span>' \
+               f'{escape(str(piece.get("right", "")))}</span></div><div class="muted">' \
+               f'{escape(str(piece.get("status", "")))}</div>'
+    elif kind == "bar":
+        percent = re.sub(r"[^\d.]", "", str(piece.get("percent", ""))) or "0"
+        return f'<div class="cbar"><i style="width:{min(100.0, float(percent))}%"></i></div>' + \
+               (f'<div class="muted">{escape(str(piece["text"]))}</div>' if piece.get("text") else "")
+    elif kind == "clock":
+        # A zone the computer doesn't know shows home time
+        try:
+            moment = datetime.datetime.now(zoneinfo.ZoneInfo(piece.get("zone") or "America/New_York"))
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            moment = now
+        return f'<div class="cbig">{moment.hour % 12 or 12}:{moment.minute:02d} ' \
+               f'{"AM" if moment.hour < 12 else "PM"}</div><div class="muted">{moment.strftime("%A")}</div>{label}'
+    elif kind in ("countdown", "days_until"):
+        target = datebook.read_moment(str(piece.get("to", "")))
+        text = until_text(target, now) if target and kind == "countdown" else (
+            f"{max(0, (target.date() - now.date()).days)} days" if target else "…")
+        return f'<div class="cbig">{escape(text)}</div>{label}'
+    elif kind == "timer":
+        return f'<div class="cbig">{escape(str(piece.get("minutes", "")))}:00</div>{label}<div class="row">' \
+               '<span class="gel">Start</span><span class="ghost">Reset</span></div>'
+    elif kind == "chart":
+        points = piece.get("points") or [[0, value] for value in (3, 5, 4, 7, 6, 8, 7, 9)]
+        values = [point[1] for point in points]
+        low, high = min(values), max(values)
+        spread = (high - low) or 1
+        path = " ".join(f"{index * 300 / max(1, len(values) - 1):.0f},{80 - (value - low) * 70 / spread:.0f}"
+                        for index, value in enumerate(values))
+        return f'<svg class="cchart" viewBox="0 0 300 90"><polyline points="{path}"/></svg>{label}'
+    elif kind == "picture":
+        return f'<img class="cpic" src="{escape(str(piece.get("url", "")))}" alt="">'
+    elif kind == "custom":
+        return f'<iframe class="ccustom" sandbox="allow-scripts" srcdoc="{escape(custom_page(piece))}"></iframe>'
+    return ""
+
+# A custom piece's page, boxed in: no internet of its own (only what's written in it), the card's values handed in
+def custom_page(piece):
+    guard = ('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; '
+             'style-src \'unsafe-inline\'; img-src data:">')
+    return f"{guard}<style>body{{margin:0;color:#eef5ff;font-family:Segoe UI,sans-serif}}</style>" \
+           f"{piece.get('html', '')}"
+
+# A card's values from its source for a preview: free sources are looked up once; web ones show "…"
+def preview_values(card, now):
+    source = card["source"]
+
+    # Free sources are worth a look; a failure just shows "…"
+    try:
+        if source.get("type") == "weather":
+            return weather_values(source, "fahrenheit")
+        elif source.get("type") == "plan":
+            return plan_values(source, now)
+        elif source.get("type") == "scores":
+            return scores_values(source)
+    except Exception as error:
+        log.info("Preview values not found: %s", error)
+    return {}
+
+# A card drawn for the preview: its kind's colour, label, filled pieces and its buttons, side or sheet
+def preview_card(spec, now):
+    card = check_spec(spec, allow_custom=True)
+    values = preview_values(card, now)
+    pieces = "".join(preview_piece({key: filled(value, values) for key, value in piece.items()}, now)
+                     for piece in card["pieces"])
+    return (f'<div class="cardbox {"cardsheet" if card["size"] == "sheet" else "cardside"}" '
+            f'style="--k:{KIND_COLOURS[card["kind"]]}"><span class="klabel">{html.escape(card["kind"])} · '
+            f'{html.escape(card["name"])}</span>{pieces}<div class="cbtns"><span class="ghost">Close</span>'
+            f'<span class="ghost">Keep up</span><span class="ghost">☆ Favourite</span></div></div>')
+
+# The preview for Claude Desktop's chat: one card on a picture of the 800x480 wall, or two or three layout options
+# side by side (Option 1, 2, 3); a page to show as an in-chat artifact, never published
+def preview_html(specs, now=None):
+    now = now or datetime.datetime.now()
+    specs = specs if isinstance(specs, list) else [specs]
+    walls = "".join(f'<figure><figcaption>{f"Option {number}" if len(specs) > 1 else "On your wall"}</figcaption>'
+                    f'<div class="frame"><div class="screen"><div class="scene"></div><div class="clock">'
+                    f'{now.hour % 12 or 12}:{now.minute:02d}</div>{preview_card(spec, now)}</div></div></figure>'
+                    for number, spec in enumerate(specs[:3], 1))
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Wall card preview</title><style>
+body{{margin:0;padding:16px;background:#0d2a45;color:#eef5ff;font:15px/1.4 "Segoe UI",system-ui,sans-serif}}
+.walls{{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}}
+figure{{margin:0}}figcaption{{font-weight:700;margin-bottom:6px}}
+.frame{{position:relative;width:100%;aspect-ratio:800/480;overflow:hidden;border-radius:12px;border:5px solid #111}}
+.screen{{position:absolute;left:0;top:0;width:800px;height:480px;transform-origin:0 0}}
+.scene{{position:absolute;inset:0;background:linear-gradient(180deg,#f2b27a 0%,#d98b5f 45%,#5b6f4a 70%,#33452f 100%)}}
+.clock{{position:absolute;left:18px;top:10px;font-size:96px;font-weight:300;color:#fff;text-shadow:0 1px 8px #0008}}
+.cardbox{{position:absolute;display:flex;flex-direction:column;gap:8px;padding:12px 16px;border-radius:14px;
+border:1px solid #ffffff38;border-top:4px solid var(--k);background:rgba(16,44,72,.92);box-sizing:border-box}}
+.cardside{{right:10px;top:10px;bottom:10px;width:330px}}.cardsheet{{left:10px;right:10px;top:10px;bottom:10px}}
+.klabel{{color:var(--k);font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase}}
+.cbig{{font-size:46px;font-weight:300;line-height:1;color:var(--k)}}.cbig small{{font-size:16px;margin-left:4px}}
+.cline{{font-size:18px}}.clist{{display:grid;gap:4px;font-size:16px}}.muted{{color:#b4c6e0}}
+.cscore{{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;font-size:17px}}
+.cscore b{{font-size:34px;font-weight:300;color:var(--k)}}.cscore span:last-child{{text-align:right}}
+.cbar{{height:8px;border-radius:4px;background:#ffffff2e;overflow:hidden}}.cbar i{{display:block;height:100%;
+background:var(--k)}}.cchart{{width:100%;height:90px}}.cchart polyline{{fill:none;stroke:var(--k);stroke-width:3}}
+.cpic{{max-width:100%;max-height:160px;border-radius:8px;object-fit:contain}}
+.ccustom{{width:100%;flex:1;border:0;border-radius:8px;background:#0003}}
+.row{{display:flex;gap:8px}}.cbtns{{display:flex;gap:8px;margin-top:auto}}
+.ghost,.gel{{border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px;border:1px solid #ffffff52}}
+.ghost{{color:#9fd8ff;background:#102c48b3}}.gel{{color:#fff;background:linear-gradient(180deg,#52c0f6,#178de0)}}
+</style></head><body><div class="walls">{walls}</div><script>
+const fit = () => document.querySelectorAll(".frame").forEach((frame) => {{
+  frame.querySelector(".screen").style.transform = `scale(${{frame.clientWidth / 800}})`;
+}});
+addEventListener("resize", fit);
+fit();
+</script></body></html>"""
+
+# A plan's card from Datebook's Show on wall: violet, counting down to it, with when, where and its flight's status,
+# fed by the plan in Datebook (its words as given meanwhile, so it shows even before the phone's next snapshot);
+# shown on the wall; returns it as the wall shows it
+def plan_card(title, start, place, now=None):
+    now = now or datetime.datetime.now()
+    begins = datebook.read_moment(start)
+
+    # Only a plan with a time
+    if not title.strip() or not begins:
+        raise ValueError("a plan's card needs its title and start")
+    card = make_card({"name": title.strip()[:40], "kind": "plan", "source": {"type": "plan", "plan": title},
+                      "pieces": [{"type": "countdown", "to": "{start}", "label": "{when}"},
+                                 {"type": "line", "text": "{place}"}, {"type": "line", "text": "{status}"}]}, now=now)
+    given = {"title": title, "start": begins.isoformat(timespec="minutes"), "place": place, "status": "",
+             "when": f"{begins.strftime('%a')} {begins.hour % 12 or 12}:{begins.minute:02d} "
+                     f"{'AM' if begins.hour < 12 else 'PM'}"}
+
+    # The plan's words go in at once, until Datebook's own copy takes over
+    with lock:
+        store = read_store()
+        saved = find_card(store, card["id"])
+        saved["values"] = dict(given, **(saved.get("values") or {}))
+        write_store(store)
+    return show_card(card["id"], now=now)
 
 # Count one web refresh toward today's cap; returns False when today's 100 are used
 def count_web(store, now):

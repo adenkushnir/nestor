@@ -414,6 +414,29 @@ def create_app(announcer, settings):
             return error or (jsonify(error="action must be flip or flip_on"), 400)
         return jsonify(flipped=wall_live.tweaks()["flipped"])
 
+    # Datebook's Show on wall: a plan's card ({"title", "start", "place"}) goes up on the wall; answers {"shown"}
+    @app.post("/wall/plan-card")
+    def wall_plan_card():
+        refused = refuse_unpaired()
+
+        # Only paired phones (and this machine) may put cards up
+        if refused:
+            return refused
+        body, error = read_body()
+
+        # A plan without its title or start is refused
+        try:
+            shown = wall_cards.plan_card(str(body.get("title") or ""), str(body.get("start") or ""),
+                                         str(body.get("place") or "")) if not error else None
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+        return error or jsonify(shown=shown["name"])
+
+    # A picture downloaded for a card (only this machine, the wall, and paired devices)
+    @app.get("/wall/card-image/<path:file_name>")
+    def card_image(file_name):
+        return refuse_unpaired() or send_from_directory(wall_cards.IMAGES_DIR, file_name, max_age=86400)
+
     # A card's button on the wall: Favourite (on or off), a tile on the Cards screen (shows it, as John would), or a timer
     # card's Start, Stop or Reset (its real Nestor timer)
     def card_button(action, card_id, button):

@@ -202,7 +202,9 @@ def tool_definitions():
              "\"source\": {...}, \"every_minutes\"}. Pieces: big {text, unit, label}, line {text}, list "
              "{items}, score {left, right, left_score, right_score, status}, bar {percent, text}, clock {zone "
              "(IANA, like Asia/Tokyo), label}, countdown {to (ISO time or {start}), label}, days_until {to, "
-             "label}, timer {minutes, label} (a real Nestor timer). Text can use {field} slots filled from the "
+             "label}, timer {minutes, label} (a real Nestor timer), chart {field, label} (that value over the "
+             "week), picture {url} (a PNG, JPEG, GIF or WebP up to 1 MB, when it clearly helps, like a team logo). "
+             "Text can use {field} slots filled from the "
              "source: none (fixed text); weather {place} (temp, words, high, low, rain, unit, place); plan "
              "{plan: words of a Datebook plan's title} (title, start, when, place, status); scores {league: "
              "nba|wnba|ncaab|nfl|ncaaf|mlb|nhl|mls|epl, team} (left, right, left_score, right_score, status; "
@@ -250,6 +252,18 @@ def connector_tool_definitions():
              "and said in the morning instead.", {"text": TEXT}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
+        tool("card_preview", "Claude Desktop only: draw wall cards before they go up. Send a JSON array of 2 or 3 "
+             "card specs (as for the cards tool) for layout options side by side, then one spec (the one Aden "
+             "picked) to see it on a picture of his 800x480 wall. Returns artifact_html: show it in THIS chat as an "
+             "artifact; never publish it or save it anywhere else. Push only after he says to (desktop_card).",
+             {"specs": {"type": "string", "description": "A JSON array of card specs"}}),
+        tool("desktop_card", "Claude Desktop only: put a card on the wall after Aden approved its preview. Bigger "
+             "cards than John's: several pieces and sources, charts, pictures. A custom piece {\"type\": "
+             "\"custom\", \"html\"} is only for what the kit can't draw: EVERY time you would write or change its "
+             "code, first ask \"This needs custom code because ___. OK?\" and only after he says yes send the spec "
+             "with \"asked\": true. Custom code draws only: it has no internet; it gets the card's values with "
+             "window.addEventListener('message', (event) => event.data.values). Same name updates that card.",
+             {"spec": {"type": "string", "description": "The card as JSON (see the cards tool)"}}),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
              "rule with its number, category, words, when it applies and whether it's on, plus artifact_html, an "
              "organized page of them. Show the rules by publishing artifact_html as the artifact titled \"John's "
@@ -394,6 +408,13 @@ class JohnTools:
             return json.dumps({"sent_to_datebook": plan, "phone": phone})
         elif name in ("john_rules", "add_john_rule", "edit_john_rule", "switch_john_rule", "remove_john_rule"):
             return self.rules(name, arguments)
+        elif name == "card_preview":
+            return json.dumps({"artifact_html": wall_cards.preview_html(json.loads(arguments["specs"])),
+                               "show": "as an artifact in this chat only; never publish it"})
+        elif name == "desktop_card":
+            made = wall_cards.make_card(arguments["spec"], made_by="desktop", allow_custom=True)
+            self.start_timers(made)
+            return json.dumps({"made": made["name"], "shown": wall_cards.show_card(made["id"])["name"]})
         elif name == "cards":
             return json.dumps(self.cards(arguments["action"], arguments.get("name") or "", arguments.get("spec") or "",
                                          arguments.get("value") or ""))
