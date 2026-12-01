@@ -16,6 +16,7 @@ from nestor import routines
 from nestor import spotify
 from nestor import timers
 from nestor import trains
+from nestor import wall_cards
 from nestor import wall_live
 from nestor.announcer import read_history
 from nestor.briefing import build_briefing
@@ -24,6 +25,8 @@ from nestor.spoken import spoken_clock
 from nestor.spoken import spoken_moment
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
 TEXT = {"type": "string"}
+CARD_ACTIONS = ("make", "edit", "show", "close", "keep_up", "favourite", "unfavourite", "rename", "delete",
+                "schedule", "unschedule", "list", "read", "cant_make")
 WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "train_stops", "scroll", "off", "wake",
                 "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
 WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
@@ -189,6 +192,27 @@ def tool_definitions():
              {"action": {"type": "string", "enum": list(WALL_ACTIONS)},
               "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
               "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}}),
+        tool("cards", "Cards on the wall, built only from the wall's pieces. make (spec: the card as JSON; value \"new\" for a "
+             "second with the same name) or edit (name + spec) a card; show, close, keep_up, favourite, "
+             "unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
+             "\"days\": \"weekdays\"} or {\"plan\": \"flight\", \"before_minutes\": 180}), unschedule; list "
+             "(every card, and ideas); read (a card's latest values, to answer about it without looking up "
+             "again); cant_make (value: what's missing; keeps the idea). Spec: {\"name\", \"kind\": clock|"
+             "live|countdown|timer|fact|plan|weather|list|other, \"size\": side|sheet, \"pieces\": [...], "
+             "\"source\": {...}, \"every_minutes\"}. Pieces: big {text, unit, label}, line {text}, list "
+             "{items}, score {left, right, left_score, right_score, status}, bar {percent, text}, clock {zone "
+             "(IANA, like Asia/Tokyo), label}, countdown {to (ISO time or {start}), label}, days_until {to, "
+             "label}, timer {minutes, label} (a real Nestor timer). Text can use {field} slots filled from the "
+             "source: none (fixed text); weather {place} (temp, words, high, low, rain, unit, place); plan "
+             "{plan: words of a Datebook plan's title} (title, start, when, place, status); scores {league: "
+             "nba|wnba|ncaab|nfl|ncaaf|mlb|nhl|mls|epl, team} (left, right, left_score, right_score, status; "
+             "free, live); web {ask, fields: {name: meaning}} (a small web look-up, for anything else). Pick "
+             "free sources first. Every card is kept and named. Say one short line when it's up.",
+             {"action": {"type": "string", "enum": list(CARD_ACTIONS)},
+              "name": {"type": "string", "description": "The card's name (empty for make and list)"},
+              "spec": {"type": "string", "description": "For make and edit: the card as JSON; empty otherwise"},
+              "value": {"type": "string", "description": "For rename, schedule, cant_make, or \"new\" with make; "
+                                                         "empty otherwise"}}),
         tool("plan_journey", "Plan how the user would get somewhere, step by step (walks, each train or bus with its "
              "stops and times, transfers, or a drive), and show it on the wall. Use it for 'show me the journey to X', "
              "'how would I get to X by bus', 'help me plan a trip to X using ...', and to re-plan for follow-ups "
@@ -370,6 +394,9 @@ class JohnTools:
             return json.dumps({"sent_to_datebook": plan, "phone": phone})
         elif name in ("john_rules", "add_john_rule", "edit_john_rule", "switch_john_rule", "remove_john_rule"):
             return self.rules(name, arguments)
+        elif name == "cards":
+            return json.dumps(self.cards(arguments["action"], arguments.get("name") or "", arguments.get("spec") or "",
+                                         arguments.get("value") or ""))
         elif name == "wall_control":
             return json.dumps(self.wall(arguments["action"], str(arguments.get("target") or "").strip().lower(),
                                         int(arguments.get("minutes") or 0)))
@@ -597,6 +624,57 @@ class JohnTools:
         level = max(0, min(100, percent)) / 100
         self.announcer.speaker.set_volume(level)
         return json.dumps({"percent": round(level * 100)})
+
+    # John's cards (see the cards tool): make, change, show, close, keep up, favourite, rename, delete, schedule, list,
+    # read one's values, or keep an idea he couldn't make; returns what happened
+    def cards(self, action, name, spec, value):
+        now = datetime.datetime.now()
+
+        # Each action by name
+        if action in ("make", "edit"):
+            described = json.loads(spec)
+
+            # Changing a card keeps its name, so the old one is updated
+            if action == "edit" and name:
+                described["name"] = name
+            made = wall_cards.make_card(described, new=value.strip().lower() == "new", now=now)
+            self.start_timers(made)
+            return {"made": made["name"], "shown": wall_cards.show_card(made["id"], now=now)["name"]}
+        elif action == "show":
+            found = wall_cards.find_card(wall_cards.read_store(), name)
+            self.start_timers(found or {})
+            return {"shown": wall_cards.show_card(name, now=now)["name"]}
+        elif action in ("close", "keep_up"):
+            wall_live.send("card_" + action, name=name)
+            return {"done": f"{action.replace('_', ' ')} {name}"}
+        elif action in ("favourite", "unfavourite", "rename", "delete", "schedule", "unschedule"):
+            card = wall_cards.change_card(name, action, value, now)
+            return {"done": action, "card": card["name"], "schedules": card.get("schedules", [])}
+        elif action == "list":
+            store = wall_cards.read_store()
+            return {"cards": [{"name": card["name"], "kind": card["kind"], "favourite": card.get("favourite"),
+                               "scheduled": card.get("schedules")} for card in store["cards"]],
+                    "ideas": store["ideas"][-10:]}
+        elif action == "read":
+            card = wall_cards.find_card(wall_cards.read_store(), name)
+
+            # Only cards that exist
+            if not card:
+                raise ValueError(f"there's no card called {name}")
+            return {"card": card["name"], "values": card.get("values"), "as_of": card.get("refreshed"),
+                    "couldnt_update": card.get("error")}
+        elif action == "cant_make":
+            wall_cards.add_idea(name, value, now)
+            return {"saved_idea": True}
+        raise ValueError(f"can't {action} a card")
+
+    # Start the Nestor timer behind each timer piece of a card (a timer card is a real timer that rings)
+    def start_timers(self, card):
+        # Each timer piece
+        for piece in card.get("pieces") or []:
+            # Only timers with a length
+            if piece.get("type") == "timer" and piece.get("minutes"):
+                timers.add_timer(float(piece["minutes"]) * 60, piece.get("label") or card.get("name", ""))
 
     # Work the wall like a finger would (see the wall_control tool); returns what was done (or what's on the wall), and
     # remembers how to undo it

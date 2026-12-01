@@ -15,6 +15,7 @@ from nestor import reminders
 from nestor import routines
 from nestor import spotify
 from nestor import timers
+from nestor import wall_cards
 from nestor import wall_live
 from nestor.announcer import MAX_TEXT_LENGTH
 from nestor.announcer import read_history
@@ -398,8 +399,10 @@ def create_app(announcer, settings):
         body, error = read_body()
         action = body.get("action") if not error else ""
 
-        # Flip, flip on, or cross a thing off (or back on) the lists; anything else is refused
-        if action == "cross" and body.get("id") not in (None, ""):
+        # Flip, flip on, cross a thing off (or back on) the lists, or a card's buttons; anything else is refused
+        if action in ("card_fav", "card_seen", "card_timer") and body.get("id"):
+            return jsonify(card_button(action, body["id"], body.get("button", "")))
+        elif action == "cross" and body.get("id") not in (None, ""):
             crossed = bool(body.get("crossed"))
             done = (datebook.bring_back if crossed else datebook.cross_off)(body["id"], body.get("kind") or None)
             return jsonify(done)
@@ -410,6 +413,33 @@ def create_app(announcer, settings):
         else:
             return error or (jsonify(error="action must be flip or flip_on"), 400)
         return jsonify(flipped=wall_live.tweaks()["flipped"])
+
+    # A card's button on the wall: Favourite (on or off), a tile on the Cards screen (shows it, as John would), or a timer
+    # card's Start, Stop or Reset (its real Nestor timer)
+    def card_button(action, card_id, button):
+        card = wall_cards.find_card(wall_cards.read_store(), card_id)
+
+        # Only cards that exist
+        if not card:
+            return {"error": "no such card"}
+        elif action == "card_fav":
+            changed = wall_cards.change_card(card_id, "unfavourite" if card.get("favourite") else "favourite")
+            return {"favourite": changed.get("favourite")}
+        elif action == "card_seen":
+            return {"shown": wall_cards.show_card(card_id)["name"]}
+        pieces = [piece for piece in card["pieces"] if piece.get("type") == "timer"]
+        label = (pieces[0].get("label") if pieces else "") or card["name"]
+
+        # Stop and Reset end the timer; Start starts it again from its full length
+        for item in timers.timers_data()["items"]:
+            # Only this card's timer
+            if item["kind"] == "timer" and item.get("label", "").lower() == label.lower():
+                timers.cancel(item["id"])
+
+        # Start rings again after the card's minutes
+        if button == "start" and pieces and pieces[0].get("minutes"):
+            timers.add_timer(float(pieces[0]["minutes"]) * 60, label)
+        return {"timer": button}
 
     # Stop John mid-conversation (a tap anywhere on the wall while he listens, thinks or talks); answers {"stopped"}
     @app.post("/john/stop")

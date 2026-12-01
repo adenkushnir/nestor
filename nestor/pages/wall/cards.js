@@ -13,7 +13,8 @@ let live = {john: "idle", ringing: null, sleeping: false, alarm: null, timers: [
 let wokeUntil = 0;
 let toastUntil = 0;
 const BIG_SECONDS = 30;  // A bigger screen closes by itself after this long
-const BIG_TITLES = {days: "Your week", weather: "Weather · next 12 hours", fencing: "Men's foil this week",
+const BIG_TITLES = {cards: "Your cards", days: "Your week", weather: "Weather · next 12 hours",
+  fencing: "Men's foil this week",
   trip: "Your trip", lists: "Lists", trains: "Trains", playing: "Now playing", journey: "Planned by John"};
 const BIG_VIEWS = {week: "days", weather: "weather", fencing: "fencing", trip: "trip", lists: "lists",
   trains: "trains", playing: "playing", journey: "journey"};  // John's names for the screens
@@ -28,6 +29,241 @@ let reported = "";  // What the wall last told Nestor it shows
 let reportedAt = 0;
 const REPORT_SECONDS = 60;  // The wall tells Nestor what it shows at least this often
 const GLOW_MS = 1600;  // How long what John changed glows
+
+// John's cards up on the wall, top last: {card (as Nestor sends it), closesAt (0: no time), keepUp}
+const cardStack = [];
+const FACT_MS = 30000;  // a fact card closes after this long
+const LAST_HOUR_MS = 3600000;  // a countdown stays up in its last hour
+
+// How long from now a card stays up: 30 seconds for a fact (or a live card that's over, a countdown more than an hour
+// off, a timer that isn't running), else until it ends (0)
+function cardCloses(card) {
+  const now = Date.now();
+  const countdown = card.pieces.find((piece) => piece.type === "countdown");
+  const timer = card.pieces.find((piece) => piece.type === "timer");
+
+  // Live cards, countdowns in their last hour and running timers stay
+  if (card.stays === "live") {
+    return 0;
+  } else if (card.stays === "countdown" && countdown && new Date(countdown.to).getTime() - now < LAST_HOUR_MS) {
+    return 0;
+  } else if (card.stays === "timer" && timer && timerChip(timer)) {
+    return 0;
+  }
+  return now + FACT_MS;
+}
+
+// A timer piece's countdown chip from the live feed (its label), or undefined when it isn't running
+function timerChip(piece) {
+  const label = String(piece.label || "").toLowerCase();
+  return live.timers.find((chip) => chip.label.toLowerCase() === label);
+}
+
+// Put a card on top of the stack (moving it up if it's there already), and glow it
+function pushCard(card) {
+  const index = cardStack.findIndex((item) => item.card.id === card.id);
+  const keepUp = index >= 0 && cardStack[index].keepUp;
+
+  // An open card moves to the top
+  if (index >= 0) {
+    cardStack.splice(index, 1);
+  }
+  cardStack.push({card, closesAt: cardCloses(card), keepUp});
+  drawCards();
+  glow(".cardbox");
+}
+
+// Close a card by its name (the top one when no name is given)
+function closeCard(name) {
+  const wanted = String(name || "").toLowerCase();
+  const index = wanted ? cardStack.findIndex((item) => item.card.name.toLowerCase().includes(wanted)) :
+    cardStack.length - 1;
+
+  // Only a card that's up
+  if (index >= 0) {
+    cardStack.splice(index, 1);
+    drawCards();
+  }
+}
+
+// Keep a card up until it's closed or bedtime
+function keepCard(name) {
+  const wanted = String(name || "").toLowerCase();
+  const item = wanted ? cardStack.find((entry) => entry.card.name.toLowerCase().includes(wanted)) :
+    cardStack[cardStack.length - 1];
+
+  // Only a card that's up
+  if (item) {
+    item.keepUp = true;
+    drawCards();
+    glow(".cardbox");
+  }
+}
+
+// Fresh values for the cards that are up, from the latest wall state
+function syncCards() {
+  // Each card up gets its latest data (a deleted one closes)
+  for (const item of cardStack.slice()) {
+    const fresh = (data.cards || []).find((card) => card.id === item.card.id);
+
+    // Gone from Nestor, or updated
+    if (!fresh) {
+      cardStack.splice(cardStack.indexOf(item), 1);
+    } else {
+      item.card = fresh;
+    }
+  }
+  drawCards();
+}
+
+// How long until a time, as a countdown reads: "2 d 4 h", "4 h 12 min", "12:05", or "Now"
+function untilText(iso) {
+  const left = Math.floor((new Date(iso).getTime() - Date.now()) / 1000);
+
+  // Days, hours, minutes and seconds as they suit
+  if (!iso || Number.isNaN(left)) {
+    return "…";
+  } else if (left <= 0) {
+    return "Now";
+  } else if (left >= 86400) {
+    return `${Math.floor(left / 86400)} d ${Math.floor(left % 86400 / 3600)} h`;
+  } else if (left >= 3600) {
+    return `${Math.floor(left / 3600)} h ${Math.floor(left % 3600 / 60)} min`;
+  }
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+
+// One piece of a card, drawn in the card's colour
+function pieceHtml(piece) {
+  const label = piece.label ? `<div class="muted">${esc(piece.label)}</div>` : "";
+
+  // Each kind of piece its own way (clocks, countdowns and timers are worked out here, every second)
+  if (piece.type === "big") {
+    return `<div class="cbig">${esc(piece.text)}<small>${esc(piece.unit || "")}</small></div>${label}`;
+  } else if (piece.type === "line") {
+    return `<div class="cline">${esc(piece.text)}</div>`;
+  } else if (piece.type === "list") {
+    return '<div class="clist">' + (piece.items || []).map((item) => `<div>${esc(item)}</div>`).join("") + "</div>";
+  } else if (piece.type === "score") {
+    return `<div class="cscore"><span>${esc(piece.left)}</span><b>${esc(piece.left_score)} – ` +
+      `${esc(piece.right_score)}</b><span>${esc(piece.right)}</span></div>` +
+      `<div class="muted">${esc(piece.status)}</div>`;
+  } else if (piece.type === "bar") {
+    const percent = Math.max(0, Math.min(100, Number(piece.percent) || 0));
+    return `<div class="bar cbar"><i style="width:${percent}%"></i></div>` +
+      `${piece.text ? `<div class="muted">${esc(piece.text)}</div>` : ""}`;
+  } else if (piece.type === "clock") {
+    const time = new Date().toLocaleTimeString("en-US", {timeZone: piece.zone || undefined, hour: "numeric",
+      minute: "2-digit"});
+    const day = new Date().toLocaleDateString("en-US", {timeZone: piece.zone || undefined, weekday: "long"});
+    const named = piece.label ? ` · ${esc(piece.label)}` : "";
+    return `<div class="cbig">${esc(time)}</div><div class="muted">${esc(day)}${named}</div>`;
+  } else if (piece.type === "countdown") {
+    return `<div class="cbig">${esc(untilText(piece.to))}</div>${label}`;
+  } else if (piece.type === "days_until") {
+    const days = Math.ceil((new Date(piece.to).getTime() - Date.now()) / 86400000);
+    return `<div class="cbig">${Number.isNaN(days) ? "…" : Math.max(0, days)}<small> days</small></div>${label}`;
+  } else if (piece.type === "timer") {
+    const chip = timerChip(piece);
+    const left = chip ? untilText(chip.ends) : `${piece.minutes || ""}:00`;
+    return `<div class="cbig">${esc(left)}</div>${label}<div class="row"><button class="gel cbtn" type="button" ` +
+      `data-ctimer="${chip ? "stop" : "start"}">${chip ? "Stop" : "Start"}</button><button class="ghost cbtn" ` +
+      'type="button" data-ctimer="reset">Reset</button></div>';
+  }
+  return "";
+}
+
+// Draw the top card (side or sheet, in its kind's colour), with how many are under it and its buttons
+function drawCards() {
+  const layer = document.getElementById("cardlayer");
+  const top = cardStack[cardStack.length - 1];
+
+  // Nothing up: empty
+  if (!top) {
+    layer.innerHTML = "";
+    return;
+  }
+  const card = top.card;
+  const under = cardStack.length > 1 ? `<span class="cstack">+${cardStack.length - 1}</span>` : "";
+  const asOf = card.updated ? `as of ${esc(card.updated.slice(11, 16))} · ` : "";
+  const failed = card.error ? `<div class="muted small">${asOf}couldn't update</div>` : "";
+  layer.innerHTML = `<div class="glass cardbox ${card.size === "sheet" ? "cardsheet" : "cardside"}" ` +
+    `style="--k:${esc(card.colour)}"><div class="row"><span class="label klabel">${esc(card.kind)} · ` +
+    `${esc(card.name)}</span>${under}</div>${card.pieces.map(pieceHtml).join("")}${failed}` +
+    '<div class="cbtns"><button class="ghost" type="button" data-cclose="1">Close</button>' +
+    `<button class="ghost" type="button" data-ckeep="1">${top.keepUp ? "Kept up" : "Keep up"}</button>` +
+    `<button class="ghost" type="button" data-cfav="1">${card.favourite ? "★" : "☆"} Favourite</button>` +
+    "</div></div>";
+}
+
+// Close cards whose time is up (kept-up ones close at bedtime), then redraw the top one (its clocks move on)
+function tickCards() {
+  const now = Date.now();
+
+  // Each card: past its time, or kept up into the night
+  for (const item of cardStack.slice()) {
+    const over = !item.keepUp && item.closesAt && now > item.closesAt;
+
+    // Gone when its time is up
+    if (over || (item.keepUp && live.sleeping)) {
+      cardStack.splice(cardStack.indexOf(item), 1);
+    } else if (!item.closesAt && !item.keepUp) {
+      item.closesAt = cardCloses(item.card);  // a live card that ended starts its 30 seconds
+    }
+  }
+
+  // Only when something's up
+  if (cardStack.length) {
+    drawCards();
+  }
+}
+
+// A card button tapped: Close, Keep up, Favourite (Nestor keeps it), or a timer's Start, Stop or Reset
+async function cardButton(kind, value) {
+  const top = cardStack[cardStack.length - 1];
+
+  // Close and Keep up happen here; the rest ask Nestor
+  if (!top) {
+    return;
+  } else if (kind === "close") {
+    closeCard(top.card.name);
+    return;
+  } else if (kind === "keep") {
+    keepCard(top.card.name);
+    return;
+  }
+  const action = kind === "fav" ? "card_fav" : "card_timer";
+
+  // A failed call says so rather than nothing
+  try {
+    await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action, id: top.card.id, button: value}), signal: AbortSignal.timeout(10000)});
+    await refresh();
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
+
+// The Cards screen: a tile per card with its current value, favourites first, then newest; a tapped tile opens it
+function cardsView() {
+  return '<div class="ctiles">' + (data.cards || []).map((card) => `<div class="ctile tapme" data-card="` +
+    `${esc(card.id)}" style="--k:${esc(card.colour)}"><b class="klabel">${card.favourite ? "★ " : ""}` +
+    `${esc(card.name)}${card.scheduled ? " 🕒" : ""}</b><span class="cval">${esc(card.summary)}</span></div>`)
+    .join("") + "</div>";
+}
+
+// Open a card from the Cards screen: Nestor shows it, as John would
+async function openCardTile(id) {
+  closeBig();
+
+  // A failed call says so rather than nothing
+  try {
+    await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "card_seen", id}), signal: AbortSignal.timeout(10000)});
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
 const OFFLINE_AFTER = 2;  // Updates missed in a row before the wall shows it's reconnecting
 let missed = 0;
 let offline = false;
@@ -251,7 +487,8 @@ function renderCards() {
     '<span id="ampm" style="font-size:24px;padding-bottom:8px"></span></div>' +
     `<div id="date" style="font-size:21px;margin-top:8px"></div>${weatherLine()}` +
     (offline ? '<div class="offbadge">Reconnecting to Nestor…</div>' : "") +
-    '<div class="chips" id="chips"></div></div>';
+    (data.cards && data.cards.length ? `<span class="cardchip tapme" data-cardsopen="1">▦ Cards · ` +
+      `${data.cards.length}</span>` : "") + '<div class="chips" id="chips"></div></div>';
   const later = `<div class="glass pad stack tapme${below > 1 ? " tight" : ""}" data-open="days" ` +
     'style="flex:1;gap:2px;min-height:0;overflow:hidden">' +
     `<div class="row"><span class="label">Later today</span>${header}</div>${laterRows()}</div>`;
@@ -283,6 +520,7 @@ function showClock() {
   }
 
   drawBig();
+  tickCards();
 
   // The cards haven't been drawn yet
   if (!clock) {
@@ -335,6 +573,7 @@ async function refresh() {
       setScene(data.weather);
       chipHeat(data.chip_temp);
       renderCards();
+      syncCards();
       openAtLeaveTime();
 
       // ?open=days (or weather, fencing) opens a bigger screen when the page loads, for checking it
@@ -623,7 +862,8 @@ function renderBig() {
     holder.innerHTML = "";
     return;
   }
-  const views = {days: daysView, weather: weatherView, fencing: fencingView, trip: tripView, lists: listsView,
+  const views = {cards: cardsView, days: daysView, weather: weatherView, fencing: fencingView, trip: tripView,
+    lists: listsView,
     trains: trainsView, playing: playingView, journey: journeyView};
   const flip = FLIPS[big.open] ? `<button class="ghost" type="button" data-flip="${FLIPS[big.open][0]}">` +
     `${FLIPS[big.open][1]}</button>` : "";
@@ -684,7 +924,9 @@ function screenDetail() {
 // Tell Nestor what the wall shows (when it changes, and every minute), so John can see it
 function reportScreen() {
   const name = Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
-  const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(), cards: []};
+  const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
+    cards: cardStack.slice().reverse().map((item) => item.card.name),
+    card_ids: cardStack.map((item) => item.card.id)};
   const text = JSON.stringify(shown);
 
   // Only a change, or a minute gone by
@@ -753,6 +995,12 @@ function runCommand(command) {
       body.scrollBy({top: (args.way === "up" ? -1 : 1) * body.clientHeight * 0.8, behavior: "smooth"});
       big.closesAt = Date.now() + BIG_SECONDS * 1000;
     }
+  } else if (command.action === "card" && args.card) {
+    pushCard(args.card);
+  } else if (command.action === "card_close") {
+    closeCard(args.name);
+  } else if (command.action === "card_keep_up") {
+    keepCard(args.name);
   } else if (command.action === "wake") {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     showClock();
@@ -782,6 +1030,9 @@ function onTap(event) {
   const flipOn = event.target.closest("[data-flipon]");
   const flipScreen = event.target.closest("[data-flipscreen]");
   const cross = event.target.closest("[data-cross]");
+  const cardTap = event.target.closest("[data-cclose], [data-ckeep], [data-cfav], [data-ctimer]");
+  const tile = event.target.closest("[data-card]");
+  const cardsOpen = event.target.closest("[data-cardsopen]");
 
   // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
   // button, Close, a ⇄, a card that opens its screen, or the night clock
@@ -794,6 +1045,14 @@ function onTap(event) {
     ringButton(button.dataset.ring);
   } else if (close) {
     closeBig();
+  } else if (cardTap && !big.open) {
+    const kind = cardTap.dataset.cclose ? "close" : cardTap.dataset.ckeep ? "keep" : cardTap.dataset.cfav ? "fav" :
+      "timer";
+    cardButton(kind, cardTap.dataset.ctimer || "");
+  } else if (big.open === "cards" && tile) {
+    openCardTile(tile.dataset.card);
+  } else if (cardsOpen && !big.open) {
+    openBig("cards");
   } else if (big.open === "lists" && cross) {
     crossItem(cross);
   } else if (big.open === "trains" && flipScreen) {

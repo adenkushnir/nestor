@@ -9,6 +9,7 @@ from nestor import journeys
 from nestor import reminders
 from nestor import spotify
 from nestor import trains
+from nestor import wall_cards
 from nestor import wall_live
 from nestor import weather
 WEATHER_MINUTES = 10  # How long a weather answer is used before asking Open-Meteo again
@@ -653,6 +654,7 @@ class Wall:
                     "week_next": next_week_screen(snapshot, now),
                     "journey": journeys.wall_screen(now)},
             "chip_temp": chip_temperature(),
+            "cards": wall_cards.wall_cards(now),
         }
 
 # "Rain from 4 PM" for the weather line, only while it's dry now and rain is likely later today (None otherwise)
