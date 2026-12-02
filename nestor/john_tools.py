@@ -212,7 +212,9 @@ def tool_definitions():
              "source: none (fixed text); weather {place} (temp, words, high, low, rain, unit, place); plan "
              "{plan: words of a Datebook plan's title} (title, start, when, place, status); scores {league: "
              "nba|wnba|ncaab|nfl|ncaaf|mlb|nhl|mls|epl, team} (left, right, left_score, right_score, status; "
-             "free, live); web {ask, fields: {name: meaning}} (a small web look-up, for anything else). Pick "
+             "free, live); buses {stop, route, to, count} (the next Rutgers buses at a stop, live and free: stop, "
+             "buses as lines for a list piece {\"type\": \"list\", \"from\": \"buses\"}, route1, due1, "
+             "late1...); web {ask, fields: {name: meaning}} (a small web look-up, for anything else). Pick "
              "free sources first. Every card is kept and named. Say one short line when it's up.",
              {"action": {"type": "string", "enum": list(CARD_ACTIONS)},
               "name": {"type": "string", "description": "The card's name (empty for make and list)"},

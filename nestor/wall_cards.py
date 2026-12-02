@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import zoneinfo
+from nestor import campus_buses
 from nestor import datebook
 from nestor import john_rules
 from nestor import timers
@@ -35,7 +36,8 @@ PICTURE_BYTES = 1024 * 1024  # the biggest picture a card may use
 PICTURE_KINDS = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
 CUSTOM_CHARACTERS = 20000  # the most code a custom piece may have
 CHART_POINTS = 60  # points a chart draws, at most
-SOURCES = ("none", "weather", "plan", "scores", "web")
+SOURCES = ("none", "weather", "plan", "scores", "buses", "web")
+BUS_COUNT = 4  # buses a stop's card shows unless it says otherwise
 DAILY_WEB_CAP = 100  # web refreshes a day, across all cards
 LIVE_AT_ONCE = 3  # live cards that refresh at the same time
 LIVE_HOURS = 3  # a live card stops refreshing after this long
@@ -82,6 +84,11 @@ def check_spec(spec, allow_custom=False):
     # The name, kind, pieces and source must all be ones the wall knows
     if not name:
         raise ValueError("a card needs a name")
+    elif "type" not in source and len(source) > 0:
+        raise ValueError(f'source needs a "type": one of {", ".join(SOURCES)}, like {{"type": "buses", "stop": '
+                         '"College Ave"}')
+    elif source.get("type") == "buses" and not str(source.get("stop") or "").strip():
+        raise ValueError('a buses source needs a "stop", like "College Ave"')
     elif kind not in KIND_COLOURS:
         raise ValueError(f"kind must be one of {', '.join(KIND_COLOURS)}")
     elif not pieces or not isinstance(pieces, list):
@@ -99,7 +106,8 @@ def check_spec(spec, allow_custom=False):
                              "only)")
         elif piece["type"] == "custom" and len(str(piece.get("html") or "")) > CUSTOM_CHARACTERS:
             raise ValueError(f"custom code must be under {CUSTOM_CHARACTERS} characters")
-    every = int(spec.get("every_minutes") or (0 if source.get("type", "none") == "none" else 2))
+    usual = {"none": 0, "buses": 1}.get(source.get("type", "none"), 2)  # buses every minute, others every 2
+    every = int(spec.get("every_minutes") or usual)
     return {"name": name[:40], "kind": kind, "size": "sheet" if spec.get("size") == "sheet" else "side",
             "pieces": pieces[:12], "source": source, "every": max(1, every) if source.get("type") != "none" else 0}
 
@@ -238,7 +246,9 @@ def wall_card(card, now=None):
     # Charts get their points from the week's history; custom pieces get the values themselves
     for piece in pieces:
         # Each piece that needs more than its text
-        if piece["type"] == "chart":
+        if piece["type"] == "list" and piece.get("from"):
+            piece["items"] = values.get(piece["from"]) or []
+        elif piece["type"] == "chart":
             piece["points"] = chart_points(card.get("history") or [], piece.get("field", ""))
         elif piece["type"] == "custom":
             piece["values"] = values
@@ -332,10 +342,15 @@ def until_text(target, now):
         return f"{left // 3600} h {left % 3600 // 60} min"
     return f"{left // 60} min"
 
-# One piece as the preview draws it (the same look as the wall's own drawing, worked out once)
-def preview_piece(piece, now):
+# One piece as the preview draws it (the same look as the wall's own drawing, worked out once); a list can take its
+# lines from the values ("from")
+def preview_piece(piece, now, values=None):
     escape = html.escape
     kind = piece["type"]
+
+    # A list fed by the source
+    if kind == "list" and piece.get("from"):
+        piece = dict(piece, items=(values or {}).get(piece["from"]) or [])
     label = f'<div class="muted">{escape(str(piece.get("label", "")))}</div>' if piece.get("label") else ""
 
     # Each kind of piece its own way
@@ -405,6 +420,8 @@ def preview_values(card, now):
             return plan_values(source, now)
         elif source.get("type") == "scores":
             return scores_values(source)
+        elif source.get("type") == "buses":
+            return bus_values(source)
     except Exception as error:
         log.info("Preview values not found: %s", error)
     return {}
@@ -413,7 +430,7 @@ def preview_values(card, now):
 def preview_card(spec, now):
     card = check_spec(spec, allow_custom=True)
     values = preview_values(card, now)
-    pieces = "".join(preview_piece({key: filled(value, values) for key, value in piece.items()}, now)
+    pieces = "".join(preview_piece({key: filled(value, values) for key, value in piece.items()}, now, values)
                      for piece in card["pieces"])
     return (f'<div class="cardbox {"cardsheet" if card["size"] == "sheet" else "cardside"}" '
             f'style="--k:{KIND_COLOURS[card["kind"]]}"><span class="klabel">{html.escape(card["kind"])} · '
@@ -565,6 +582,28 @@ def scores_values(source):
                 "ended": state.get("state") == "post"}
     raise ValueError(f"no {source.get('team')} game on today's scoreboard")
 
+# The next Rutgers buses at a stop, live from Rutgers' own feed (free): the stop's name, "buses" (lines like "LX · 2:16
+# PM · 2 min late", for a list piece) and route1, due1, late1 ... for each of the next few
+def bus_values(source):
+    found = campus_buses.next_buses(str(source.get("stop") or ""), str(source.get("route") or ""),
+                                    str(source.get("to") or ""), count=int(source.get("count") or BUS_COUNT))
+    values = {"stop": found["stop"], "buses": []}
+
+    # Each bus coming, as a line and as numbered fields
+    for number, bus in enumerate(found["buses"], 1):
+        due = bus["expected"]
+        clock = f"{due.hour % 12 or 12}:{due.minute:02d} {'AM' if due.hour < 12 else 'PM'}"
+        late = bus["minutes_late"]
+        state = ("on time" if late == 0 else f"{late} min late" if late > 0 else f"{-late} min early") if bus["live"] \
+            else "scheduled"
+        values["buses"].append(f"{bus['route']} · {clock} · {state}")
+        values.update({f"route{number}": bus["route"], f"due{number}": clock, f"late{number}": state})
+
+    # A stop with nothing coming says so
+    if not values["buses"]:
+        values["buses"] = ["No buses in the next 3 hours"]
+    return values
+
 # A web look-up by the small model: the asked fields (and "ended") as JSON; None when the answer can't be read
 def web_values(source, client):
     fields = dict(source.get("fields") or {})
@@ -603,6 +642,8 @@ def refresh_card(card_id, unit="fahrenheit", now=None):
             values = plan_values(source, now)
         elif source["type"] == "scores":
             values = scores_values(source)
+        elif source["type"] == "buses":
+            values = bus_values(source)
         elif source["type"] == "web":
             store = read_store()
             client = claude()
