@@ -173,8 +173,8 @@ def later_today(snapshot, now, shown_event, nestor_reminders):
     for reminder in snapshot.get("reminders") or []:
         at = read_moment(reminder.get("at"))
 
-        # Only today's that haven't come yet
-        if at and at.date() == today and at > now:
+        # Only today's that haven't come yet, and not ones crossed off
+        if at and at.date() == today and at > now and not reminder.get("crossed"):
             rows.append((at.strftime("%H:%M"), clock_text(at), reminder.get("text") or "", "", "Reminder"))
 
     # Nestor's reminders are "18:00" times for today
@@ -192,8 +192,9 @@ def later_today(snapshot, now, shown_event, nestor_reminders):
         for item in lists.get(part) or []:
             due = read_moment(item.get("due"))
 
-            # Only those due today, and only until their time if they have one
-            if due and due.date() == today and (len(item.get("due", "")) <= 10 or due > now):
+            # Only those due today and not crossed off, and only until their time if they have one
+            if due and due.date() == today and not item.get("crossed") and (len(item.get("due", "")) <= 10 or
+                                                                             due > now):
                 rows.append(("", "Today", item.get("title") or "", "", "Due"))
     rows.sort(key=lambda row: row[0])
     return [{"time": time, "title": title, "place": place, "tag": tag} for key, time, title, place, tag in rows]
@@ -202,9 +203,9 @@ def later_today(snapshot, now, shown_event, nestor_reminders):
 def list_counts(lists):
     parts = []
 
-    # Each kind of list, when it has something
+    # Each kind of list, when it has something still to do (crossed-off things don't count)
     for part, one, many in LIST_WORDS:
-        count = len((lists or {}).get(part) or [])
+        count = len([item for item in (lists or {}).get(part) or [] if not item.get("crossed")])
 
         # Only lists with items, in the singular or plural
         if count:
