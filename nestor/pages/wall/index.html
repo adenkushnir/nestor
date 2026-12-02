@@ -243,6 +243,18 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
   padding: 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--k);
   background: rgba(10, 30, 52, 0.55); }
 .ctile b { font-size: 14px; }
+.ctile { position: relative; overflow: hidden; touch-action: none; }
+.ctile.holding { box-shadow: 0 0 0 3px rgba(255, 138, 152, 0.9); transform: scale(0.97); transition: transform 0.15s; }
+.ctile.holding::after { content: ""; position: absolute; left: 0; bottom: 0; height: 5px; width: 0;
+  background: #ff8a98; animation: holdfill 0.5s linear forwards; }
+@keyframes holdfill { to { width: 100%; } }
+.ctile.asking { justify-content: flex-start; border: 2px solid #ff8a98; border-top-width: 3px;
+  background: rgba(60, 14, 24, 0.85); }
+.ctile.asking b { color: #ffd0d6; }
+.cdelbtns { display: flex; gap: 6px; margin-top: auto; }
+.cdelbtns button { height: 34px; padding: 0 14px; font-size: 14px; }
+.cdelete { border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 999px; color: #fff; font-weight: 700;
+  font-family: inherit; cursor: none; background: linear-gradient(180deg, #ff6f80, #d93a52); }
 .cval { font-size: 22px; font-weight: 300; }
 .johnglow { box-shadow: 0 0 0 3px #5adbea, 0 0 26px rgba(90, 219, 234, 0.85) !important; transition: box-shadow 0.3s; }
 .offscreen { position: absolute; inset: 0; z-index: 40; display: none; background: #000; }

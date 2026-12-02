@@ -456,7 +456,8 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   lines when its source has nothing ("Next: vs Michigan · Wed Dec 9"). Facts close after 30 seconds, live cards stay
   until they're over, and Keep up keeps one until you close it or bedtime; Favourite, Close and Keep up are along the
   bottom of big cards. Every card is kept and named ("show Tokyo time", "rename it Tokyo", "delete the Paris card"),
-  and ones nobody opens for 30 days go unless they're favourites; the "Cards" chip under the clock opens them all.
+  and ones nobody opens for 30 days go unless they're favourites; the "Cards" chip under the clock opens them all,
+  and holding a card's tile there for half a second asks "Delete ___?" (favourites have to be unfavourited first).
   Cards can pop up by themselves with a soft chime ("show the weather card every weekday at 7", "show my flight card
   3 hours before"), never at night. Information comes from the board (clocks, countdowns, timers, which are real
   Nestor timers), free sources (weather anywhere, live sports scoreboards with logos, records and the next game,
@@ -486,7 +487,8 @@ connector the Claude app starts by itself. A chat can then:
   wall (drawn by the wall's own card kit, in its slot as the wall is now), and only puts it up when you say "push it"
   (the previews stay in that chat). When the kit can't draw something, Claude asks before writing custom code, every
   time; custom code works at any size, is boxed in on the wall with no internet of its own, and gets the card's
-  values and size from Nestor.
+  values, their history over the last week and its size from Nestor, with new values handed to it as they come
+  while it keeps running.
 
 John's memory stays John's: chats can't read or change it. The connector passes every call to Nestor's web API, so
 Nestor has to be running.

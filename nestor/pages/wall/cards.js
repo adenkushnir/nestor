@@ -46,6 +46,12 @@ const turns = {};  // when each slot's turns started and which card went first: 
 let opened = null;  // a slot card opened big by a tap: {id, until}
 const drawnPlaces = {};  // each place's card as last drawn, so an unchanged one isn't drawn again
 let railRoom = "{}";  // the room the rail last made for slot cards
+const HOLD_MS = 500;  // holding a tile on the Cards screen this long asks to delete its card
+const HOLD_WOBBLE = 12;  // a finger may move this far (px) and still be holding
+const ASK_MS = 8000;  // the tile goes back to normal if nobody answers in this long
+let held = null;  // a tile being held: {id, tile, x, y, timer}
+let asking = null;  // the card whose tile asks "Delete ___?": {id, until}
+let skipClick = false;  // the tap that ends a hold doesn't open the card
 
 // How long from now a card stays up: 30 seconds for a fact (or a live card that's over, a countdown more than an hour
 // off, a timer that isn't running), else until it ends (0)
@@ -317,11 +323,11 @@ function drawCards() {
       layer.appendChild(holder);
     }
 
-    // A card that hasn't changed (and has nothing ticking) stays as drawn, so custom code isn't restarted
+    // A card that hasn't changed (and has nothing ticking) stays as drawn; one that has keeps its custom code running
     if (look !== drawnPlaces[place] || cardMoves(item.card)) {
       drawnPlaces[place] = look;
-      holder.innerHTML = cardHtml(item.card, Object.assign({keepUp: item.keepUp, timers: live.timers}, options));
-      feedCustom(holder, item.card);
+      drawCard(holder, cardHtml(item.card, Object.assign({keepUp: item.keepUp, timers: live.timers}, options)),
+        item.card);
     }
 
     // Slot cards are measured by their size
@@ -397,12 +403,85 @@ function openSlotCard(id) {
   drawCards();
 }
 
-// The Cards screen: a tile per card with its current value, favourites first, then newest; a tapped tile opens it
+// The Cards screen: a tile per card with its current value, favourites first, then newest; a tapped tile opens it, a
+// held one asks "Delete ___?" (a favourite says to unfavourite it first)
 function cardsView() {
-  return '<div class="ctiles">' + (data.cards || []).map((card) => `<div class="ctile tapme" data-card="` +
-    `${esc(card.id)}" style="--k:${esc(card.colour)}"><b class="klabel">${card.favourite ? "★ " : ""}` +
-    `${esc(card.name)}${card.scheduled ? " 🕒" : ""}</b><span class="cval">${esc(card.summary)}</span></div>`)
-    .join("") + "</div>";
+  return '<div class="ctiles">' + (data.cards || []).map((card) => {
+    const ask = asking && asking.id === card.id;
+
+    // Asking about this one, or its usual tile
+    if (ask && card.favourite) {
+      return `<div class="ctile asking" data-card="${esc(card.id)}"><b>Unfavourite ${esc(card.name)} first</b>` +
+        '<span class="muted small">Open it and tap ★ Favourite</span><div class="cdelbtns"><button class="ghost" ' +
+        'type="button" data-ckeepcard="1">OK</button></div></div>';
+    } else if (ask) {
+      return `<div class="ctile asking" data-card="${esc(card.id)}"><b>Delete ${esc(card.name)}?</b>` +
+        `<div class="cdelbtns"><button class="cdelete" type="button" data-cdelete="${esc(card.id)}">Delete</button>` +
+        '<button class="ghost" type="button" data-ckeepcard="1">Keep</button></div></div>';
+    }
+    return `<div class="ctile tapme" data-card="${esc(card.id)}" style="--k:${esc(card.colour)}"><b class="klabel">` +
+      `${card.favourite ? "★ " : ""}${esc(card.name)}${card.scheduled ? " 🕒" : ""}</b><span class="cval">` +
+      `${esc(card.summary)}</span></div>`;
+  }).join("") + "</div>";
+}
+
+// Start holding a tile on the Cards screen: its edge goes red and a bar fills; held half a second, it asks to delete
+function holdStart(event) {
+  const tile = event.target.closest("[data-card]");
+  skipClick = false;
+
+  // Only a tile on the Cards screen (not its own buttons, and not one already asking)
+  if (big.open !== "cards" || !tile || tile.classList.contains("asking") || event.target.closest("button")) {
+    return;
+  }
+  holdCancel();
+  tile.classList.add("holding");
+  held = {id: tile.dataset.card, tile, x: event.clientX, y: event.clientY, timer: setTimeout(holdDone, HOLD_MS)};
+}
+
+// A finger that moves away from the tile is no hold
+function holdMove(event) {
+  // Only while holding, past a little wobble
+  if (held && Math.hypot(event.clientX - held.x, event.clientY - held.y) > HOLD_WOBBLE) {
+    holdCancel();
+  }
+}
+
+// Let go before the time: back to the usual tile (a short tap still opens the card)
+function holdCancel() {
+  // Only while holding
+  if (held) {
+    clearTimeout(held.timer);
+    held.tile.classList.remove("holding");
+    held = null;
+  }
+}
+
+// Held long enough: the tile asks (for a few seconds), and the tap that ends the hold doesn't open the card
+function holdDone() {
+  asking = {id: held.id, until: Date.now() + ASK_MS};
+  held = null;
+  skipClick = true;
+  big.closesAt = Math.max(big.closesAt, Date.now() + BIG_SECONDS * 1000);  // the screen stays while it asks
+  renderBig();
+}
+
+// Delete a card from the Cards screen (Nestor keeps favourites), then say so and show what's left
+async function deleteCard(id) {
+  asking = null;
+
+  // A failed call says so rather than nothing
+  try {
+    const reply = await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "card_delete", id}), signal: AbortSignal.timeout(10000)});
+    const done = await reply.json();
+    showToast(done.deleted ? `Deleted ${done.deleted}` : done.error || "That card couldn't be deleted");
+    big.closesAt = Date.now() + BIG_SECONDS * 1000;
+    await refresh();
+    renderBig();
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
 }
 
 // Open a card from the Cards screen: Nestor shows it, as John would
@@ -1010,6 +1089,7 @@ function openBig(kind) {
   big.list = "";
   big.train = "";
   big.weekAhead = false;
+  asking = null;
   big.closesAt = Date.now() + (kind === "journey" ? JOURNEY_SECONDS : BIG_SECONDS) * 1000;
   wall.bigOpen = true;
   renderBig();
@@ -1019,6 +1099,7 @@ function openBig(kind) {
 function closeBig() {
   big.open = null;
   wall.bigOpen = false;
+  asking = null;
   renderBig();
 }
 
@@ -1051,6 +1132,13 @@ function renderBig() {
 function drawBig() {
   // Only while a screen is open
   if (!big.open) {
+    return;
+  }
+
+  // A tile that asked to delete goes back to normal when nobody answers
+  if (asking && Date.now() > asking.until) {
+    asking = null;
+    renderBig();
     return;
   }
   // John's journey stays while he's talking about it
@@ -1203,7 +1291,15 @@ function onTap(event) {
   const cardTap = event.target.closest("[data-cclose], [data-ckeep], [data-cfav], [data-ctimer]");
   const slotCard = event.target.closest(".cardholder[data-size] .cardbox, .cardholder.opened .cardbox");
   const tile = event.target.closest("[data-card]");
+  const deleteTap = event.target.closest("[data-cdelete]");
+  const keepTap = event.target.closest("[data-ckeepcard]");
   const cardsOpen = event.target.closest("[data-cardsopen]");
+
+  // The tap that ends a hold was the hold, not a tap
+  if (skipClick) {
+    skipClick = false;
+    return;
+  }
 
   // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
   // button, Close, a ⇄, a card that opens its screen, or the night clock
@@ -1222,7 +1318,12 @@ function onTap(event) {
     cardButton(kind, cardTap.dataset.ctimer || "", cardTap.closest("[data-cid]").dataset.cid);
   } else if (slotCard && !big.open) {
     openSlotCard(slotCard.dataset.cid);
-  } else if (big.open === "cards" && tile) {
+  } else if (big.open === "cards" && deleteTap) {
+    deleteCard(deleteTap.dataset.cdelete);
+  } else if (big.open === "cards" && keepTap) {
+    asking = null;
+    renderBig();
+  } else if (big.open === "cards" && tile && !tile.classList.contains("asking")) {
     openCardTile(tile.dataset.card);
   } else if (cardsOpen && !big.open) {
     openBig("cards");
@@ -1321,6 +1422,11 @@ function followLive() {
   });
 }
 document.getElementById("screen").addEventListener("click", onTap);
+document.getElementById("screen").addEventListener("pointerdown", holdStart);
+document.getElementById("screen").addEventListener("pointermove", holdMove);
+document.getElementById("screen").addEventListener("pointerup", holdCancel);
+document.getElementById("screen").addEventListener("pointercancel", holdCancel);
+document.getElementById("screen").addEventListener("contextmenu", (event) => event.preventDefault());  // no menu
 refresh();
 followLive();
 setInterval(refresh, REFRESH_SECONDS * 1000);

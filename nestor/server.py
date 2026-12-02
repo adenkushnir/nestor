@@ -400,7 +400,7 @@ def create_app(announcer, settings):
         action = body.get("action") if not error else ""
 
         # Flip, flip on, cross a thing off (or back on) the lists, or a card's buttons; anything else is refused
-        if action in ("card_fav", "card_seen", "card_timer") and body.get("id"):
+        if action in ("card_fav", "card_seen", "card_timer", "card_delete") and body.get("id"):
             return jsonify(card_button(action, body["id"], body.get("button", "")))
         elif action == "cross" and body.get("id") not in (None, ""):
             crossed = bool(body.get("crossed"))
@@ -437,14 +437,20 @@ def create_app(announcer, settings):
     def card_image(file_name):
         return refuse_unpaired() or send_from_directory(wall_cards.IMAGES_DIR, file_name, max_age=86400)
 
-    # A card's button on the wall: Favourite (on or off), a tile on the Cards screen (shows it, as John would), or a timer
-    # card's Start, Stop or Reset (its real Nestor timer)
+    # A card's button on the wall: Favourite (on or off), a tile on the Cards screen (shows it, as John would), Delete
+    # after holding a tile (not favourites: they're unfavourited first), or a timer card's Start, Stop or Reset (its
+    # real Nestor timer)
     def card_button(action, card_id, button):
         card = wall_cards.find_card(wall_cards.read_store(), card_id)
 
         # Only cards that exist
         if not card:
             return {"error": "no such card"}
+        elif action == "card_delete" and card.get("favourite"):
+            return {"error": f"Unfavourite {card['name']} first"}
+        elif action == "card_delete":
+            wall_cards.change_card(card_id, "delete")
+            return {"deleted": card["name"]}
         elif action == "card_fav":
             changed = wall_cards.change_card(card_id, "unfavourite" if card.get("favourite") else "favourite")
             return {"favourite": changed.get("favourite")}

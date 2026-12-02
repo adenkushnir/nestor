@@ -150,13 +150,65 @@ function cardMoves(card) {
   return card.pieces.some((piece) => TIME_PIECES.includes(piece.type));
 }
 
-// Hand each custom piece in a drawn card the card's values and its size, once its code has loaded
+// Hand each custom piece in a drawn card the card's values, their history over the week and its size: once its code
+// has loaded, then again whenever they change (the code keeps running and hears each one as a "message")
 function feedCustom(holder, card) {
   const custom = card.pieces.filter((piece) => piece.type === "custom");
 
   // Each custom piece's frame, in order
   holder.querySelectorAll(".ccustom").forEach((frame, index) => {
-    frame.addEventListener("load", () => frame.contentWindow.postMessage({values: (custom[index] || {}).values || {},
-      size: {width: frame.clientWidth, height: frame.clientHeight}}, "*"));
+    const piece = custom[index] || {};
+    frame.latest = {values: piece.values || {}, history: piece.history || []};
+    const send = () => {
+      frame.fed = JSON.stringify(frame.latest);
+      frame.contentWindow.postMessage(Object.assign({size: {width: frame.clientWidth, height: frame.clientHeight}},
+        frame.latest), "*");
+    };
+
+    // Running code hears what changed; new code hears it all once it has loaded
+    if (frame.loaded && frame.fed !== JSON.stringify(frame.latest)) {
+      send();
+    } else if (!frame.loaded && !frame.waiting) {
+      frame.waiting = true;
+      frame.addEventListener("load", () => {
+        frame.loaded = true;
+        send();
+      });
+    }
   });
+}
+
+// The parts of a drawn card in order, custom code by its code and everything else as "-" (two cards with the same
+// marks have their custom code in the same places)
+function partMarks(parts) {
+  return parts.map((part) => part.nodeName === "IFRAME" ? part.getAttribute("srcdoc") : "-").join("\u0000");
+}
+
+// Draw a card into its holder, keeping custom code running: when the same code sits in the same places, everything
+// around it is drawn again and the code is handed the new values; otherwise the whole card is drawn afresh
+function drawCard(holder, html, card) {
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  const before = holder.firstElementChild;
+  const after = fresh.content.firstElementChild;
+  const oldParts = before ? [...before.childNodes] : [];
+  const newParts = [...after.childNodes];
+
+  // The same code in the same places keeps running; anything else starts over
+  if (before && before.querySelector(".ccustom") && partMarks(oldParts) === partMarks(newParts)) {
+    before.className = after.className;
+    before.setAttribute("style", after.getAttribute("style") || "");
+    before.dataset.cid = after.dataset.cid;
+
+    // Each part but the code is swapped for its new self
+    newParts.forEach((part, index) => {
+      // Custom code stays where it is
+      if (part.nodeName !== "IFRAME") {
+        before.replaceChild(part, oldParts[index]);
+      }
+    });
+  } else {
+    holder.replaceChildren(after);
+  }
+  feedCustom(holder, card);
 }

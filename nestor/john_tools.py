@@ -289,8 +289,10 @@ def connector_tool_definitions():
              "for what the kit's pieces can't draw, at any size (it fills the card under its label row): EVERY "
              "time you would write or change its code, first ask \"This needs custom code because ___. OK?\" and "
              "only after he says yes send the spec with \"asked\": true. Custom code draws only: it has no "
-             "internet; it gets the card's values and its size in px with window.addEventListener('message', "
-             "(event) => event.data.values / event.data.size). Same name updates that card.",
+             "internet; with window.addEventListener('message', ...) it gets event.data.values (the card's latest), "
+             "event.data.history (the last 7 days: [[time, {field: value}], ...], up to 100 points; "
+             "\"history_fields\": [...] on the piece keeps only those) and event.data.size (px), and a new message "
+             "each time the values change while the code keeps running. Same name updates that card.",
              {"spec": {"type": "string", "description": "The card as JSON (see the cards tool)"}}),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
              "rule with its number, category, words, when it applies and whether it's on, plus artifact_html, an "

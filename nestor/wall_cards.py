@@ -59,6 +59,7 @@ PICTURE_BYTES = 1024 * 1024  # the biggest picture a card may use
 PICTURE_KINDS = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpg", b"GIF8": "gif", b"RIFF": "webp"}
 CUSTOM_CHARACTERS = 20000  # the most code a custom piece may have
 CHART_POINTS = 60  # points a chart draws, at most
+HISTORY_POINTS = 100  # saved values custom code gets over the week, at most
 SOURCES = ("none", "weather", "plan", "scores", "buses", "feed", "web")
 BUS_COUNT = 4  # buses a stop's card shows unless it says otherwise
 DAILY_WEB_CAP = 100  # web refreshes a day, across all cards
@@ -185,6 +186,8 @@ def check_pieces(pieces, custom_ok):
                              "only)")
         elif piece["type"] == "custom" and len(str(piece.get("html") or "")) > CUSTOM_CHARACTERS:
             raise ValueError(f"custom code must be under {CUSTOM_CHARACTERS} characters")
+        elif piece["type"] == "custom" and not isinstance(piece.get("history_fields") or [], list):
+            raise ValueError('history_fields must be a list of field names, like ["price"]')
         elif piece["type"] == "rows" and not (piece.get("from") or isinstance(piece.get("rows"), list)):
             raise ValueError('a rows piece needs "rows" (a list like [{"text": "Rutgers", "value": "{left_score}"}]) '
                              'or "from" (a list the source hands over)')
@@ -471,7 +474,20 @@ def drawn_piece(piece, card, size, picture=None):
         drawn["points"] = chart_points(card.get("history") or [], piece.get("field", ""))
     elif piece["type"] == "custom":
         drawn["values"] = values
+        drawn["history"] = custom_history(card.get("history") or [], piece.get("history_fields") or [])
     return drawn
+
+# A card's week of saved values for custom code: [time, {field: value}], at most 100 spread evenly over the week (the
+# newest always in), plain values only (text, numbers, yes/no), and only the fields asked for in history_fields if any
+def custom_history(history, fields):
+    step = max(1, -(-len(history) // HISTORY_POINTS))
+    kept = []
+
+    # Every step-th entry back from the newest
+    for stamp, values in history[::-1][::step][:HISTORY_POINTS][::-1]:
+        kept.append([stamp, {key: value for key, value in (values or {}).items()
+                             if isinstance(value, (str, int, float, bool)) and (not fields or key in fields)}])
+    return kept
 
 # How long a card stays up: "live" while its show_when field says yes (and 10 minutes after) or a live card isn't
 # over, "countdown" in its last hour, "timer" while it runs, else "fact" (30 seconds)
@@ -730,8 +746,7 @@ const CARDS = {data};
 const draw = (first) => document.querySelectorAll("[data-option]").forEach((holder) => {{
   const card = CARDS[Number(holder.dataset.option)];
   if (first || cardMoves(card)) {{
-    holder.innerHTML = cardHtml(card, {{timers: []}});
-    feedCustom(holder, card);
+    drawCard(holder, cardHtml(card, {{timers: []}}), card);
   }}
 }});
 const fit = () => document.querySelectorAll(".frame").forEach((frame) => {{
