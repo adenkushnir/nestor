@@ -443,24 +443,33 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.
   The Lists screen has a To do column first (to-dos and today's reminders); tap anything there to cross it off or
   bring it back.
-- **Cards:** John makes cards on the spot from the wall's own pieces: "show me the time in Tokyo", "a countdown to my
-  trip", "the Knicks score", "Paris weather", "put a 25-minute focus timer on the wall". Small cards slide in over
-  the right-hand cards; big ones cover the wall. Each kind has its colour (clocks aqua, live red, countdowns amber,
-  timers green, facts blue, plans violet, weather sky). Facts close after 30 seconds, live cards stay until they're
-  over, and Keep up keeps one until you close it or bedtime; Favourite, Close and Keep up are along the bottom. Every
-  card is kept and named ("show Tokyo time", "rename it Tokyo", "delete the Paris card"), and ones nobody opens for
-  30 days go unless they're favourites; the "Cards" chip under the clock opens them all. Cards can pop up by
-  themselves with a soft chime ("show the weather card every weekday at 7", "show my flight card 3 hours before"),
-  never at night. Information comes from the board (clocks, countdowns, timers, which are real Nestor timers), free
-  sources (weather anywhere, live sports scoreboards, Datebook plans), or a small Claude web search at a sensible
-  pace (at most 100 a day, 3 live cards at once, stopping after 3 hours or when it's over). Cards he can't make yet
-  are kept as ideas in `data/wall_cards.json`.
+- **Cards:** John makes cards on the spot from the wall's own generic pieces (big number, line, list, rows, bar,
+  clock, countdown, timer and more): "show me the time in Tokyo", "a countdown to my trip", "the Knicks score",
+  "Paris weather", "put a 25-minute focus timer on the wall". A card can be small (the trains card's size), medium
+  (twice as tall) or wide (over the Next card) and sit in a slot: on top of Next Trains, under the clock, or at the
+  top or bottom of the right-hand cards, which make room for it. Cards sharing a slot take turns every 10 seconds,
+  and tapping one opens it big. Bigger cards slide in over the right-hand cards (the side card) or cover the wall
+  (the sheet). A card too big for its size is refused with what it needs. Small cards look like the trains card;
+  bigger ones are coloured by kind (clocks aqua, live red, countdowns amber, timers green, facts blue, plans violet,
+  weather sky). Any card can show a status in its label row (red with a dot while something's live), pop up by itself
+  while something is true ("show the Rutgers game while it's on", closing 10 minutes after it ends), and show other
+  lines when its source has nothing ("Next: vs Michigan · Wed Dec 9"). Facts close after 30 seconds, live cards stay
+  until they're over, and Keep up keeps one until you close it or bedtime; Favourite, Close and Keep up are along the
+  bottom of big cards. Every card is kept and named ("show Tokyo time", "rename it Tokyo", "delete the Paris card"),
+  and ones nobody opens for 30 days go unless they're favourites; the "Cards" chip under the clock opens them all.
+  Cards can pop up by themselves with a soft chime ("show the weather card every weekday at 7", "show my flight card
+  3 hours before"), never at night. Information comes from the board (clocks, countdowns, timers, which are real
+  Nestor timers), free sources (weather anywhere, live sports scoreboards with logos, records and the next game,
+  Rutgers buses, Datebook plans, any free public JSON feed on the internet), or a small Claude web search at a
+  sensible pace (at most 100 a day, 3 live cards at once, stopping after 3 hours or when it's over). Cards he can't
+  make yet are kept as ideas in `data/wall_cards.json`.
 - **When things go wrong:** if Nestor stops answering, the cards stay with their last information, dimmed, with
   "Reconnecting to Nestor…". The wall goes lite by itself (solid glass, only the hare and the weather moving, 15
   frames a second) when the board's chip passes 80 °C or the frames can't keep up, and back when things recover.
   `?lite=1` or `?lite=0` on the page's address forces it.
 
-The pictures, the hare's poses and the Selawik font are in `nestor/pages/wall/`. The page asks `/wall/state` for its
+The pictures, the hare's poses and the Selawik font are in `nestor/pages/wall/`, with the cards' drawing kit
+(`cardkit.js` and `cardkit.css`), which Claude Desktop's card previews use too. The page asks `/wall/state` for its
 data every 20 seconds, and follows `/wall/live` (John, what's ringing, the night clock, timers) as it changes.
 
 ## Claude Code and Claude Desktop
@@ -472,11 +481,12 @@ connector the Claude app starts by itself. A chat can then:
 - check trains and the briefing;
 - control the lights, with the same back-and-forth over moods as John, and Spotify;
 - set [John's rules](#johns-rules) for how he talks, shown as an artifact page;
-- work the wall like John does, and make bigger wall cards: several pieces and sources, charts over the week and
-  pictures. Claude shows two or three layouts in the chat, then your pick on a picture of the wall, and only puts it
-  up when you say "push it" (the previews stay in that chat). When the kit can't draw something, Claude asks before
-  writing custom code, every time; custom code is boxed in on the wall with no internet of its own, and gets the
-  card's values from Nestor.
+- work the wall like John does, and make bigger wall cards: several pieces and sources, charts over the week,
+  pictures, any size and slot. Claude shows two or three layouts in the chat, then your pick on a picture of the
+  wall (drawn by the wall's own card kit, in its slot as the wall is now), and only puts it up when you say "push it"
+  (the previews stay in that chat). When the kit can't draw something, Claude asks before writing custom code, every
+  time; custom code works at any size, is boxed in on the wall with no internet of its own, and gets the card's
+  values and size from Nestor.
 
 John's memory stays John's: chats can't read or change it. The connector passes every call to Nestor's web API, so
 Nestor has to be running.

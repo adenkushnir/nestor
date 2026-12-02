@@ -81,7 +81,7 @@ const GLINTS = [[372, 300], [405, 293], [440, 288], [465, 286], [242, 321], [318
 const STARS = Array.from({length: 26}, (_, index) => [130 + (index * 137) % 330, 12 + (index * 71) % 180, index * 0.7]);
 // What the rest of the page tells the scene: the weather, the sun, John, a ring, the night clock, the lite look
 const wall = {weather: "partly", sunrise: 405, sunset: 1050, john: "idle", ringing: false, night: false,
-  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0};
+  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0, leftCard: false};
 // John's edge glow: violet while he listens, talks and waits for a follow-up, amber while he thinks; bold, on all four
 // edges, steady (Aden's pick on the real screen: the aqua was hard to see)
 const GLOW_COLOURS = {listening: "190, 70, 255", thinking: "255, 190, 106", talking: "190, 70, 255",
@@ -277,8 +277,8 @@ function walkTo(spotId, now) {
 
 // What he does at night: doze on the pool's rim when it's dry, or doze in his weather gear where he is
 function night(now, fair) {
-  // Dry nights: walk to the pool's rim first
-  if (fair && hare.spot !== "pool") {
+  // Dry nights: walk to the pool's rim first (unless a card under the clock covers it: then he dozes by the pergola)
+  if (fair && hare.spot !== "pool" && !wall.leftCard) {
     walkTo("pool", now);
     return;
   }
@@ -309,6 +309,11 @@ function direct(now) {
       setPose(poseFor("stand"), now);
       return;
     }
+  }
+
+  // A card sits under the clock, over the tree and the pool: he walks out to the pergola and stays by it
+  if (wall.leftCard && !wall.bigOpen && hare.spot !== "pergola" && !hare.walk && wall.john === "idle") {
+    walkTo("pergola", now);
   }
 
   // John needs him: stop where he is and listen or think, in whatever he's wearing
@@ -360,8 +365,8 @@ function direct(now) {
 
     // Time for something new, on dry days only
     if (fair && now > hare.nextActAt) {
-      // Half the time a walk to another spot, otherwise an idle moment
-      if (Math.random() < 0.5) {
+      // Half the time a walk to another spot (not while a card is under the clock), otherwise an idle moment
+      if (Math.random() < 0.5 && !wall.leftCard) {
         const others = SPOTS.filter((spot) => spot.id !== hare.spot);
         walkTo(others[Math.floor(Math.random() * others.length)].id, now);
       } else {

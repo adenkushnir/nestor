@@ -30,14 +30,22 @@ let reportedAt = 0;
 const REPORT_SECONDS = 60;  // The wall tells Nestor what it shows at least this often
 const GLOW_MS = 1600;  // How long what John changed glows
 
-// John's cards up on the wall, top last: {card (as Nestor sends it), closesAt (0: no time), keepUp}
+// John's cards up on the wall, oldest first: {card (as Nestor sends it), closesAt (0: no time), keepUp}. Side cards
+// and sheets stack (the newest on top, "+1" for the rest); small, medium and wide cards sit in their slots and take
+// turns when they share one. The kit (cardkit.js) draws them.
 const cardStack = [];
 const FACT_MS = 30000;  // a fact card closes after this long
-const TIME_PIECES = ["clock", "countdown", "days_until", "timer"];  // pieces that change every second
-const CUSTOM_GUARD = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src ' +
-  "'unsafe-inline'; style-src 'unsafe-inline'; img-src data:\">";  // custom code gets no internet
-let drawnCard = "";  // the top card as last drawn, so unchanged ones aren't drawn again
 const LAST_HOUR_MS = 3600000;  // a countdown stays up in its last hour
+const TURN_MS = 10000;  // cards sharing a slot take turns this often
+const OPEN_MS = 30000;  // a slot card opened big by a tap goes back to its slot after this long
+const RAIL_SLOTS = ["top_right", "trains", "bottom_right"];  // slots the rail makes room for
+const RAIL_HEIGHT = 460;  // the rail's height, and the gap between its cards (px)
+const RAIL_GAP = 10;
+const LATER_LEAST = 64;  // Later today goes when it has less room than this (a line or two)
+const turns = {};  // when each slot's turns started and which card went first: {trains: {start, first}}
+let opened = null;  // a slot card opened big by a tap: {id, until}
+const drawnPlaces = {};  // each place's card as last drawn, so an unchanged one isn't drawn again
+let railRoom = "{}";  // the room the rail last made for slot cards
 
 // How long from now a card stays up: 30 seconds for a fact (or a live card that's over, a countdown more than an hour
 // off, a timer that isn't running), else until it ends (0)
@@ -51,19 +59,18 @@ function cardCloses(card) {
     return 0;
   } else if (card.stays === "countdown" && countdown && new Date(countdown.to).getTime() - now < LAST_HOUR_MS) {
     return 0;
-  } else if (card.stays === "timer" && timer && timerChip(timer)) {
+  } else if (card.stays === "timer" && timer && runningTimer(timer, live.timers)) {
     return 0;
   }
   return now + FACT_MS;
 }
 
-// A timer piece's countdown chip from the live feed (its label), or undefined when it isn't running
-function timerChip(piece) {
-  const label = String(piece.label || "").toLowerCase();
-  return live.timers.find((chip) => chip.label.toLowerCase() === label);
+// Where a card goes: its slot for small, medium and wide cards, else the big stack (the side card or the sheet)
+function placeOf(card) {
+  return COMPACT_SIZES.includes(card.size) ? card.slot : "big";
 }
 
-// Put a card on top of the stack (moving it up if it's there already), and glow it
+// Put a card up (moving it to the top if it's up already) and glow it; a slot card shows at once, then takes turns
 function pushCard(card) {
   const index = cardStack.findIndex((item) => item.card.id === card.id);
   const keepUp = index >= 0 && cardStack[index].keepUp;
@@ -73,16 +80,17 @@ function pushCard(card) {
     cardStack.splice(index, 1);
   }
   cardStack.push({card, closesAt: cardCloses(card), keepUp});
+
+  // A slot card goes first in its slot
+  if (placeOf(card) !== "big") {
+    turns[card.slot] = {start: Date.now(), first: card.id};
+  }
   drawCards();
-  glow(".cardbox");
+  glow(`#cardlayer [data-cid="${card.id}"]`);
 }
 
-// Close a card by its name (the top one when no name is given)
-function closeCard(name) {
-  const wanted = String(name || "").toLowerCase();
-  const index = wanted ? cardStack.findIndex((item) => item.card.name.toLowerCase().includes(wanted)) :
-    cardStack.length - 1;
-
+// Take a card off the wall by its place in the stack
+function dropCard(index) {
   // Only a card that's up
   if (index >= 0) {
     cardStack.splice(index, 1);
@@ -90,7 +98,14 @@ function closeCard(name) {
   }
 }
 
-// Keep a card up until it's closed or bedtime
+// Close a card by its name (the top one when no name is given)
+function closeCard(name) {
+  const wanted = String(name || "").toLowerCase();
+  dropCard(wanted ? cardStack.findIndex((item) => item.card.name.toLowerCase().includes(wanted)) :
+    cardStack.length - 1);
+}
+
+// Keep a card up until it's closed or bedtime (by its name, or the top one)
 function keepCard(name) {
   const wanted = String(name || "").toLowerCase();
   const item = wanted ? cardStack.find((entry) => entry.card.name.toLowerCase().includes(wanted)) :
@@ -100,7 +115,7 @@ function keepCard(name) {
   if (item) {
     item.keepUp = true;
     drawCards();
-    glow(".cardbox");
+    glow(`#cardlayer [data-cid="${item.card.id}"]`);
   }
 }
 
@@ -120,116 +135,213 @@ function syncCards() {
   drawCards();
 }
 
-// How long until a time, as a countdown reads: "2 d 4 h", "4 h 12 min", "12:05", or "Now"
-function untilText(iso) {
-  const left = Math.floor((new Date(iso).getTime() - Date.now()) / 1000);
+// The card a slot shows now, and which of how many it is (they take turns every 10 seconds); null when it's empty
+function slotTurn(slot) {
+  const items = cardStack.filter((item) => placeOf(item.card) === slot);
+  const turn = turns[slot] || {start: 0, first: ""};
 
-  // Days, hours, minutes and seconds as they suit
-  if (!iso || Number.isNaN(left)) {
-    return "…";
-  } else if (left <= 0) {
-    return "Now";
-  } else if (left >= 86400) {
-    return `${Math.floor(left / 86400)} d ${Math.floor(left % 86400 / 3600)} h`;
-  } else if (left >= 3600) {
-    return `${Math.floor(left / 3600)} h ${Math.floor(left % 3600 / 60)} min`;
+  // Nothing in the slot
+  if (!items.length) {
+    return null;
   }
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const first = Math.max(0, items.findIndex((item) => item.card.id === turn.first));
+  const index = (first + Math.floor((Date.now() - turn.start) / TURN_MS)) % items.length;
+  return {item: items[index], index, count: items.length};
 }
 
-// One piece of a card, drawn in the card's colour
-function pieceHtml(piece) {
-  const label = piece.label ? `<div class="muted">${esc(piece.label)}</div>` : "";
-
-  // Each kind of piece its own way (clocks, countdowns and timers are worked out here, every second)
-  if (piece.type === "big") {
-    return `<div class="cbig">${esc(piece.text)}<small>${esc(piece.unit || "")}</small></div>${label}`;
-  } else if (piece.type === "line") {
-    return `<div class="cline">${esc(piece.text)}</div>`;
-  } else if (piece.type === "list") {
-    return '<div class="clist">' + (piece.items || []).map((item) => `<div>${esc(item)}</div>`).join("") + "</div>";
-  } else if (piece.type === "score") {
-    return `<div class="cscore"><span>${esc(piece.left)}</span><b>${esc(piece.left_score)} – ` +
-      `${esc(piece.right_score)}</b><span>${esc(piece.right)}</span></div>` +
-      `<div class="muted">${esc(piece.status)}</div>`;
-  } else if (piece.type === "bar") {
-    const percent = Math.max(0, Math.min(100, Number(piece.percent) || 0));
-    return `<div class="bar cbar"><i style="width:${percent}%"></i></div>` +
-      `${piece.text ? `<div class="muted">${esc(piece.text)}</div>` : ""}`;
-  } else if (piece.type === "clock") {
-    const time = new Date().toLocaleTimeString("en-US", {timeZone: piece.zone || undefined, hour: "numeric",
-      minute: "2-digit"});
-    const day = new Date().toLocaleDateString("en-US", {timeZone: piece.zone || undefined, weekday: "long"});
-    const named = piece.label ? ` · ${esc(piece.label)}` : "";
-    return `<div class="cbig">${esc(time)}</div><div class="muted">${esc(day)}${named}</div>`;
-  } else if (piece.type === "countdown") {
-    return `<div class="cbig">${esc(untilText(piece.to))}</div>${label}`;
-  } else if (piece.type === "days_until") {
-    const days = Math.ceil((new Date(piece.to).getTime() - Date.now()) / 86400000);
-    return `<div class="cbig">${Number.isNaN(days) ? "…" : Math.max(0, days)}<small> days</small></div>${label}`;
-  } else if (piece.type === "chart") {
-    const values = (piece.points || []).map((point) => point[1]);
-    const low = Math.min(...values);
-    const spread = (Math.max(...values) - low) || 1;
-    const path = values.map((value, index) => `${(index * 300 / Math.max(1, values.length - 1)).toFixed(0)},` +
-      `${(80 - (value - low) * 70 / spread).toFixed(0)}`).join(" ");
-    return values.length ? `<svg class="cchart" viewBox="0 0 300 90"><polyline points="${path}"/></svg>${label}` :
-      `<div class="muted">No history yet</div>${label}`;
-  } else if (piece.type === "picture") {
-    return piece.src ? `<img class="cpic" src="${esc(piece.src)}" alt="">` : "";
-  } else if (piece.type === "custom") {
-    return `<iframe class="ccustom" sandbox="allow-scripts" srcdoc="${esc(CUSTOM_GUARD + (piece.html || ""))}">` +
-      "</iframe>";
-  } else if (piece.type === "timer") {
-    const chip = timerChip(piece);
-    const left = chip ? untilText(chip.ends) : `${piece.minutes || ""}:00`;
-    return `<div class="cbig">${esc(left)}</div>${label}<div class="row"><button class="gel cbtn" type="button" ` +
-      `data-ctimer="${chip ? "stop" : "start"}">${chip ? "Stop" : "Start"}</button><button class="ghost cbtn" ` +
-      'type="button" data-ctimer="reset">Reset</button></div>';
-  }
-  return "";
+// Return true if a slot must stay clear now: nothing covers the Next card while something rings or it's time to go
+function slotHidden(slot) {
+  return slot === "next" && Boolean(live.ringing || (data && data.next && data.next.urgent));
 }
 
-// Draw the top card (side or sheet, in its kind's colour), with how many are under it and its buttons
+// The room each rail slot's cards need (the tallest card there), so the rail makes space for them; when they can't
+// all fit, bottom_right and then top_right get none (their cards wait) and the trains slot keeps its room
+function railSpace() {
+  const room = {};
+
+  // Each card in a rail slot
+  for (const item of cardStack) {
+    const slot = placeOf(item.card);
+
+    // Only the rail's slots
+    if (RAIL_SLOTS.includes(slot)) {
+      room[slot] = Math.max(room[slot] || 0, SIZE_BOXES[item.card.size][1]);
+    }
+  }
+
+  // Too much for the rail: the last slots give up their room
+  for (const slot of ["bottom_right", "top_right"]) {
+    const needed = Object.values(room).reduce((total, height) => total + height + RAIL_GAP, -RAIL_GAP);
+
+    // Only while it doesn't fit
+    if (needed > RAIL_HEIGHT) {
+      delete room[slot];
+    }
+  }
+  return room;
+}
+
+// Keep the rail on the screen when slot cards take room: music, then men's foil step aside, and Later today goes when
+// it's too squeezed to read
+function fitRail() {
+  const rail = document.getElementById("rail");
+  const later = rail.querySelector('[data-open="days"]');
+  const needed = () => [...rail.children].filter((child) => child !== later && child.style.display !== "none")
+    .reduce((total, child) => total + Math.max(child.getBoundingClientRect().height, child.scrollHeight) + RAIL_GAP,
+      later ? LATER_LEAST : -RAIL_GAP);  // the cards' own heights (squeezed or not) and Later today's least
+
+  // One at a time while it doesn't fit
+  for (const name of ["playing", "fencing"]) {
+    const card = rail.querySelector(`[data-open="${name}"]`);
+
+    // Only while it's too full
+    if (card && needed() > RAIL_HEIGHT) {
+      card.style.display = "none";
+    }
+  }
+
+  // Later today needs room for a line or two
+  if (later && later.getBoundingClientRect().height < LATER_LEAST) {
+    later.style.display = "none";
+  }
+}
+
+// Where a slot is on the screen now ([left, top, width, height]), or null when it has no spot: rail slots sit in the
+// room the rail made, top_left under the clock and weather (clear of the Next card), next over the Next card
+function slotBox(slot, size) {
+  const [width, height] = SIZE_BOXES[size];
+  const screen = document.getElementById("screen").getBoundingClientRect();
+  const leftCard = document.querySelector("#leftcol > :last-child");
+
+  // Each kind of slot its own way (a rail slot without room, below the rail's end, waits)
+  if (RAIL_SLOTS.includes(slot)) {
+    const space = document.querySelector(`#rail [data-slot="${slot}"]`);
+    const box = space && space.getBoundingClientRect();
+    const fits = box && box.top + height <= document.getElementById("rail").getBoundingClientRect().bottom + 1;
+    return fits ? [box.left - screen.left, box.top - screen.top, box.width, height] : null;
+  } else if (slot === "top_left" && leftCard) {
+    const clock = document.getElementById("clockblock").getBoundingClientRect();
+    const top = Math.min(clock.bottom + 8, leftCard.getBoundingClientRect().top - 8 - height);
+    return [clock.left - screen.left, top - screen.top, width, height];
+  } else if (slot === "next" && leftCard && !slotHidden(slot)) {
+    const box = leftCard.getBoundingClientRect();
+    return [box.left - screen.left, box.bottom - screen.top - height, box.width, height];
+  }
+  return null;
+}
+
+// Put each slot card on its spot (hidden while its slot has none); the Next card hides under a wide card over it
+function placeCards() {
+  const leftCard = document.querySelector("#leftcol > :last-child");
+  let covered = false;
+
+  // Each slot's holder
+  document.querySelectorAll("#cardlayer .cardholder[data-size]").forEach((holder) => {
+    const box = slotBox(holder.dataset.place, holder.dataset.size);
+    holder.style.display = box ? "" : "none";
+    covered = covered || (Boolean(box) && holder.dataset.place === "next");
+
+    // Only a slot with a spot
+    if (box) {
+      holder.style.left = `${box[0]}px`;
+      holder.style.top = `${box[1]}px`;
+      holder.style.width = `${box[2]}px`;
+      holder.style.height = `${box[3]}px`;
+    }
+  });
+
+  // The Next card shows again once nothing covers it
+  if (leftCard) {
+    leftCard.style.visibility = covered ? "hidden" : "";
+  }
+}
+
+// What to draw now: the big stack's top card (with how many wait under it), each slot's card on its turn, and a slot
+// card opened big by a tap; [place, item, options] each
+function cardsToDraw() {
+  const wanted = [];
+  const big = cardStack.filter((item) => placeOf(item.card) === "big");
+
+  // Each slot that has cards
+  for (const slot of new Set(cardStack.map((item) => placeOf(item.card)))) {
+    const turn = slot === "big" ? null : slotTurn(slot);
+
+    // Slot cards take turns
+    if (turn) {
+      wanted.push([slot, turn.item, {turn: [turn.index, turn.count]}]);
+    }
+  }
+
+  // The big stack shows its top card
+  if (big.length) {
+    wanted.push(["big", big[big.length - 1], {under: big.length - 1}]);
+  }
+  const shown = opened && cardStack.find((item) => item.card.id === opened.id);
+
+  // A slot card opened big shows as the side card, until its time is up
+  if (shown && Date.now() < opened.until) {
+    wanted.push(["opened", shown, {size: "side"}]);
+  } else {
+    opened = null;
+  }
+  return wanted;
+}
+
+// Draw the cards that are up (each place only when it changed or has a clock ticking), make room in the rail for
+// slot cards, and put them on their spots; the hare keeps out from under a card below the clock
 function drawCards() {
   const layer = document.getElementById("cardlayer");
-  const top = cardStack[cardStack.length - 1];
+  const wanted = cardsToDraw();
+  const places = wanted.map((entry) => entry[0]);
 
-  // Nothing up: empty
-  if (!top) {
-    layer.innerHTML = "";
-    drawnCard = "";
-    return;
+  // Places with nothing left go
+  for (const holder of layer.querySelectorAll(".cardholder")) {
+    // Only places not drawn any more
+    if (!places.includes(holder.dataset.place)) {
+      holder.remove();
+      delete drawnPlaces[holder.dataset.place];
+    }
   }
-  const card = top.card;
-  const look = JSON.stringify([card, top.keepUp, cardStack.length]);
-  const moving = card.pieces.some((piece) => TIME_PIECES.includes(piece.type));
 
-  // A card that hasn't changed (and has nothing ticking) stays as drawn, so custom code isn't restarted
-  if (look === drawnCard && !moving) {
-    return;
+  // Each place's card
+  for (const [place, item, options] of wanted) {
+    const look = JSON.stringify([item.card, options, item.keepUp]);
+    let holder = layer.querySelector(`.cardholder[data-place="${place}"]`);
+
+    // A new place gets its holder (slot cards are placed on their spot; the side card and sheet place themselves)
+    if (!holder) {
+      holder = document.createElement("div");
+      holder.dataset.place = place;
+      holder.className = `cardholder${place === "big" || place === "opened" ? " full" : ""}` +
+        `${place === "opened" ? " opened" : ""}`;
+      layer.appendChild(holder);
+    }
+
+    // A card that hasn't changed (and has nothing ticking) stays as drawn, so custom code isn't restarted
+    if (look !== drawnPlaces[place] || cardMoves(item.card)) {
+      drawnPlaces[place] = look;
+      holder.innerHTML = cardHtml(item.card, Object.assign({keepUp: item.keepUp, timers: live.timers}, options));
+      feedCustom(holder, item.card);
+    }
+
+    // Slot cards are measured by their size
+    if (place !== "big" && place !== "opened") {
+      holder.dataset.size = item.card.size;
+    }
   }
-  drawnCard = look;
-  const under = cardStack.length > 1 ? `<span class="cstack">+${cardStack.length - 1}</span>` : "";
-  const asOf = card.updated ? `as of ${esc(card.updated.slice(11, 16))} · ` : "";
-  const failed = card.error ? `<div class="muted small">${asOf}couldn't update</div>` : "";
-  layer.innerHTML = `<div class="glass cardbox ${card.size === "sheet" ? "cardsheet" : "cardside"}" ` +
-    `style="--k:${esc(card.colour)}"><div class="row"><span class="label klabel">${esc(card.kind)} · ` +
-    `${esc(card.name)}</span>${under}</div>${card.pieces.map(pieceHtml).join("")}${failed}` +
-    '<div class="cbtns"><button class="ghost" type="button" data-cclose="1">Close</button>' +
-    `<button class="ghost" type="button" data-ckeep="1">${top.keepUp ? "Kept up" : "Keep up"}</button>` +
-    `<button class="ghost" type="button" data-cfav="1">${card.favourite ? "★" : "☆"} Favourite</button>` +
-    "</div></div>";
-  const custom = card.pieces.filter((piece) => piece.type === "custom");
+  wall.leftCard = places.includes("top_left");
+  const room = JSON.stringify(railSpace());
 
-  // Custom code gets the card's values once it has loaded
-  layer.querySelectorAll(".ccustom").forEach((frame, index) => {
-    frame.addEventListener("load", () => frame.contentWindow.postMessage({values: (custom[index] || {}).values || {}},
-      "*"));
-  });
+  // A change in the rail's room redraws the rail (which places the cards); otherwise just place them
+  if (room !== railRoom && data) {
+    railRoom = room;
+    renderCards();
+  } else {
+    placeCards();
+  }
 }
 
-// Close cards whose time is up (kept-up ones close at bedtime), then redraw the top one (its clocks move on)
+// Close cards whose time is up (kept-up ones close at bedtime), then draw again (clocks move on, slots take turns)
 function tickCards() {
   const now = Date.now();
 
@@ -245,24 +357,26 @@ function tickCards() {
     }
   }
 
-  // Only when something's up
-  if (cardStack.length) {
+  // Only when something's up (or just went)
+  if (cardStack.length || document.querySelector("#cardlayer .cardholder")) {
     drawCards();
   }
 }
 
-// A card button tapped: Close, Keep up, Favourite (Nestor keeps it), or a timer's Start, Stop or Reset
-async function cardButton(kind, value) {
-  const top = cardStack[cardStack.length - 1];
+// A card button tapped (on the card it belongs to): Close, Keep up, Favourite (Nestor keeps it), or a timer's Start,
+// Stop or Reset
+async function cardButton(kind, value, id) {
+  const index = cardStack.findIndex((item) => item.card.id === id);
 
   // Close and Keep up happen here; the rest ask Nestor
-  if (!top) {
+  if (index < 0) {
     return;
   } else if (kind === "close") {
-    closeCard(top.card.name);
+    dropCard(index);
     return;
   } else if (kind === "keep") {
-    keepCard(top.card.name);
+    cardStack[index].keepUp = true;
+    drawCards();
     return;
   }
   const action = kind === "fav" ? "card_fav" : "card_timer";
@@ -270,11 +384,17 @@ async function cardButton(kind, value) {
   // A failed call says so rather than nothing
   try {
     await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action, id: top.card.id, button: value}), signal: AbortSignal.timeout(10000)});
+      body: JSON.stringify({action, id, button: value}), signal: AbortSignal.timeout(10000)});
     await refresh();
   } catch (error) {
     showToast("Nestor didn't answer; try again");
   }
+}
+
+// Open a slot card big (as the side card, with Close, Keep up and Favourite) for 30 seconds; a tap on it puts it back
+function openSlotCard(id) {
+  opened = opened && opened.id === id ? null : {id, until: Date.now() + OPEN_MS};
+  drawCards();
 }
 
 // The Cards screen: a tile per card with its current value, favourites first, then newest; a tapped tile opens it
@@ -297,15 +417,24 @@ async function openCardTile(id) {
     showToast("Nestor didn't answer; try again");
   }
 }
+
+// Where the rail's cards, the clock and the Next card are now (for Claude Desktop's previews of slot cards)
+function wallLayout() {
+  const screen = document.getElementById("screen").getBoundingClientRect();
+  const box = (element) => {
+    const found = element.getBoundingClientRect();
+    return [Math.round(found.left - screen.left), Math.round(found.top - screen.top), Math.round(found.width),
+      Math.round(found.height)];
+  };
+  const rail = [...document.querySelectorAll("#rail > *")].filter((element) => element.style.display !== "none")
+    .map((element) => [element.dataset.open || `slot:${element.dataset.slot}`].concat(box(element)));
+  const clock = document.getElementById("clockblock");
+  const leftCard = document.querySelector("#leftcol > :last-child");
+  return {rail, clock: clock ? box(clock) : null, next: leftCard ? box(leftCard) : null};
+}
 const OFFLINE_AFTER = 2;  // Updates missed in a row before the wall shows it's reconnecting
 let missed = 0;
 let offline = false;
-
-// Make text safe to put in the page (titles and places come from your calendar)
-function esc(text) {
-  return String(text ?? "").replace(/[&<>"']/g, (character) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
-    "'": "&#39;"})[character]);
-}
 
 // A small train or plane picture for the Next card's status line
 function statusIcon(kind) {
@@ -515,7 +644,7 @@ function renderCards() {
   const header = data.updated ? `<span class="hcount stalehead">${esc(data.updated)}</span>` :
     data.counts ? `<span class="hcount tapme" data-open="lists">${esc(data.counts)}</span>` : "";
   const below = (data.foil.length ? 1 : 0) + (data.music ? 1 : 0);
-  const clock = '<div class="shadow"><div class="row" style="align-items:flex-end;gap:10px">' +
+  const clock = '<div class="shadow" id="clockblock"><div class="row" style="align-items:flex-end;gap:10px">' +
     '<span id="clock" style="font-size:112px;font-weight:300;line-height:0.85;letter-spacing:-2px"></span>' +
     '<span id="ampm" style="font-size:24px;padding-bottom:8px"></span></div>' +
     `<div id="date" style="font-size:21px;margin-top:8px"></div>${weatherLine()}` +
@@ -526,14 +655,22 @@ function renderCards() {
     'style="flex:1;gap:2px;min-height:0;overflow:hidden">' +
     `<div class="row"><span class="label">Later today</span>${header}</div>${laterRows()}</div>`;
   const hidden = live.tweaks.hidden || {};  // rail cards John hid for the day
-  const rail = (hidden.later ? "" : later) + (data.trains && !hidden.trains ? trainCard() : "") +
-    (data.foil.length && !hidden.foil ? foilCard() : "") + (data.music && !hidden.music ? musicCard() : "");
+  const room = railSpace();  // what slot cards need in the rail: {slot: height}
+  const space = (slot) => room[slot] ? `<div class="slotspace" data-slot="${slot}" style="height:${room[slot]}px">` +
+    "</div>" : "";
+  const trains = room.trains ? space("trains") : data.trains && !hidden.trains ? trainCard() : "";
+  const rail = space("top_right") + (hidden.later ? "" : later) + trains +
+    (data.foil.length && !hidden.foil ? foilCard() : "") + (data.music && !hidden.music ? musicCard() : "") +
+    space("bottom_right");
+  railRoom = JSON.stringify(room);
   document.getElementById("cards").classList.toggle("offline", offline);
   document.getElementById("cards").innerHTML = '<div style="position:absolute;inset:10px;display:grid;' +
     'grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px">' +
-    `<div class="stack" style="justify-content:space-between;padding:6px 6px 0">${clock}` +
+    `<div class="stack" id="leftcol" style="justify-content:space-between;padding:6px 6px 0">${clock}` +
     `${live.ringing ? ringCard() : data.next ? nextCard(data.next) : freeCard()}</div>` +
     `<div class="stack" id="rail">${rail}</div></div>`;
+  fitRail();
+  placeCards();
   showClock();
 }
 
@@ -959,7 +1096,7 @@ function reportScreen() {
   const name = Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
   const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
     cards: cardStack.slice().reverse().map((item) => item.card.name),
-    card_ids: cardStack.map((item) => item.card.id)};
+    card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null};
   const text = JSON.stringify(shown);
 
   // Only a change, or a minute gone by
@@ -1064,6 +1201,7 @@ function onTap(event) {
   const flipScreen = event.target.closest("[data-flipscreen]");
   const cross = event.target.closest("[data-cross]");
   const cardTap = event.target.closest("[data-cclose], [data-ckeep], [data-cfav], [data-ctimer]");
+  const slotCard = event.target.closest(".cardholder[data-size] .cardbox, .cardholder.opened .cardbox");
   const tile = event.target.closest("[data-card]");
   const cardsOpen = event.target.closest("[data-cardsopen]");
 
@@ -1081,7 +1219,9 @@ function onTap(event) {
   } else if (cardTap && !big.open) {
     const kind = cardTap.dataset.cclose ? "close" : cardTap.dataset.ckeep ? "keep" : cardTap.dataset.cfav ? "fav" :
       "timer";
-    cardButton(kind, cardTap.dataset.ctimer || "");
+    cardButton(kind, cardTap.dataset.ctimer || "", cardTap.closest("[data-cid]").dataset.cid);
+  } else if (slotCard && !big.open) {
+    openSlotCard(slotCard.dataset.cid);
   } else if (big.open === "cards" && tile) {
     openCardTile(tile.dataset.card);
   } else if (cardsOpen && !big.open) {

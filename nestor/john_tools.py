@@ -195,27 +195,44 @@ def tool_definitions():
               "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
               "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}},
              strict=False),  # not strict: its long list of actions would make Claude's tool grammar too big
-        tool("cards", "Cards on the wall, built only from the wall's pieces. make (spec: the card as JSON; value "
-             "\"new\" for a "
-             "second with the same name) or edit (name + spec) a card; show, close, keep_up, favourite, "
-             "unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
+        tool("cards", "Cards on the wall, built only from the wall's generic pieces. make (spec: the card as JSON; "
+             "value \"new\" for a second with the same name) or edit (name + spec) a card; show, close, keep_up, "
+             "favourite, unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
              "\"days\": \"weekdays\"} or {\"plan\": \"flight\", \"before_minutes\": 180}), unschedule; list "
              "(every card, and ideas); read (a card's latest values, to answer about it without looking up "
              "again); cant_make (value: what's missing; keeps the idea). Spec: {\"name\", \"kind\": clock|"
-             "live|countdown|timer|fact|plan|weather|list|other, \"size\": side|sheet, \"pieces\": [...], "
-             "\"source\": {...}, \"every_minutes\"}. Pieces: big {text, unit, label}, line {text}, list "
-             "{items}, score {left, right, left_score, right_score, status}, bar {percent, text}, clock {zone "
-             "(IANA, like Asia/Tokyo), label}, countdown {to (ISO time or {start}), label}, days_until {to, "
-             "label}, timer {minutes, label} (a real Nestor timer), chart {field, label} (that value over the "
-             "week), picture {url} (a PNG, JPEG, GIF or WebP up to 1 MB, when it clearly helps, like a team logo). "
-             "Text can use {field} slots filled from the "
-             "source: none (fixed text); weather {place} (temp, words, high, low, rain, unit, place); plan "
-             "{plan: words of a Datebook plan's title} (title, start, when, place, status); scores {league: "
-             "nba|wnba|ncaab|nfl|ncaaf|mlb|nhl|mls|epl, team} (left, right, left_score, right_score, status; "
-             "free, live); buses {stop, route, to, count} (the next Rutgers buses at a stop, live and free: stop, "
-             "buses as lines for a list piece {\"type\": \"list\", \"from\": \"buses\"}, route1, due1, "
-             "late1...); web {ask, fields: {name: meaning}} (a small web look-up, for anything else). Pick "
-             "free sources first. Every card is kept and named. Say one short line when it's up.",
+             "live|countdown|timer|fact|plan|weather|list|other, \"size\", \"slot\", \"pieces\": [...], "
+             "\"source\": {...}, \"every_minutes\", \"status\", \"alert\", \"show_when\", \"when_empty\"}. "
+             "Sizes: small (the Next Trains card's size, about 4 lines), medium (about 8 lines), wide (2 lines, "
+             "over the Next card), side (a tall panel over the right side; the default), sheet (the whole "
+             "screen). Slots: small goes in trains (on top of Next Trains; the default), top_left (under the "
+             "clock), top_right or bottom_right (top or bottom of the right side); medium in trains, top_right or "
+             "bottom_right; wide in next. Cards sharing a slot take turns; a tap opens one big. A card too big for "
+             "its size is refused with what it needs: drop a piece, fewer rows (\"max\") or a bigger size. "
+             "Pieces: big {text, unit, label, icon}, line {text, icon}, list {items, or from: a list field; max}, "
+             "rows {rows: [{text, sub, value, icon, warn, bold}], or from: a list of rows; max} (1-2 rows draw "
+             "big like a scoreboard, more like a list), score {left, right, left_score, right_score, status}, "
+             "bar {percent, text}, clock {zone (IANA, like Asia/Tokyo), label}, countdown {to (ISO time or "
+             "{start}), label}, days_until {to, label}, timer {minutes, label} (a real Nestor timer), chart "
+             "{field, label} (that value over the week), picture {url}; icon: a picture address (PNG, JPEG, GIF "
+             "or WebP up to 1 MB) or a {field} holding one. Any card: status (label-row text, like \"{status}\"), "
+             "alert (a yes/no field that makes the status red, like \"live\"), show_when (a yes/no field: the card "
+             "pops up by itself while it's yes and closes 10 min after; free sources only), when_empty (pieces "
+             "shown when the source has nothing). Text can use {field} slots filled from the source: none (fixed "
+             "text); weather {place} (temp, words, high, low, rain, unit, place); plan {plan: words of a Datebook "
+             "plan's title} (title, start, when, place, status); scores {league: nba|wnba|ncaab|nfl|ncaaf|mlb|"
+             "nhl|mls|epl, team} (left, right, left_score, right_score, left_record, right_record, left_logo, "
+             "right_logo, teams (rows), status, live, ended; no game today: empty, next, last); buses {stop, "
+             "route, to, count} (the next Rutgers buses: stop, buses (lines), bus_rows (rows), route1, due1, "
+             "late1..., soon, empty); feed {url (a free public JSON address), fields: {name: \"path.0.to.value\" "
+             "or {path, decimals, commas, before, after}}, lists: {name: {path, text, sub, value, icon, max}}} "
+             "(any public JSON, free); web {ask, fields: {name: meaning}} (a small web look-up, for anything "
+             "else; up to 100 a day). Pick free sources first. Example, a game on top of Next Trains: {\"name\": "
+             "\"Rutgers\", \"kind\": \"live\", \"size\": \"small\", \"slot\": \"trains\", \"source\": {\"type\": "
+             "\"scores\", \"league\": \"ncaab\", \"team\": \"Rutgers\"}, \"status\": \"{status}\", \"alert\": "
+             "\"live\", \"show_when\": \"live\", \"pieces\": [{\"type\": \"rows\", \"from\": \"teams\"}], "
+             "\"when_empty\": [{\"type\": \"line\", \"text\": \"Next: {next}\"}, {\"type\": \"line\", \"text\": "
+             "\"{last}\"}]}. Every card is kept and named. Say one short line when it's up.",
              {"action": {"type": "string", "enum": list(CARD_ACTIONS)},
               "name": {"type": "string", "description": "The card's name (empty for make and list)"},
               "spec": {"type": "string", "description": "For make and edit: the card as JSON; empty otherwise"},
@@ -259,17 +276,21 @@ def connector_tool_definitions():
              "and said in the morning instead.", {"text": TEXT}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
-        tool("card_preview", "Claude Desktop only: draw wall cards before they go up. Send a JSON array of 2 or 3 "
-             "card specs (as for the cards tool) for layout options side by side, then one spec (the one Aden "
-             "picked) to see it on a picture of his 800x480 wall. Returns artifact_html: show it in THIS chat as an "
-             "artifact; never publish it or save it anywhere else. Push only after he says to (desktop_card).",
+        tool("card_preview", "Claude Desktop only: draw wall cards before they go up, with the wall's own drawing "
+             "kit, at their real size and in their slot (small, medium and wide cards sit where they will on the "
+             "wall as it is now). Send a JSON array of 2 or 3 card specs (as for the cards tool) for layout options "
+             "side by side, then one spec (the one Aden picked) to see it on a picture of his 800x480 wall. Returns "
+             "artifact_html: show it in THIS chat as an artifact; never publish it or save it anywhere else. Push "
+             "only after he says to (desktop_card).",
              {"specs": {"type": "string", "description": "A JSON array of card specs"}}),
         tool("desktop_card", "Claude Desktop only: put a card on the wall after Aden approved its preview. Bigger "
-             "cards than John's: several pieces and sources, charts, pictures. A custom piece {\"type\": "
-             "\"custom\", \"html\"} is only for what the kit can't draw: EVERY time you would write or change its "
-             "code, first ask \"This needs custom code because ___. OK?\" and only after he says yes send the spec "
-             "with \"asked\": true. Custom code draws only: it has no internet; it gets the card's values with "
-             "window.addEventListener('message', (event) => event.data.values). Same name updates that card.",
+             "cards than John's: several pieces and sources, charts, pictures, any size and slot (see the cards "
+             "tool), a feed source for any free public JSON. A custom piece {\"type\": \"custom\", \"html\"} is only "
+             "for what the kit's pieces can't draw, at any size (it fills the card under its label row): EVERY "
+             "time you would write or change its code, first ask \"This needs custom code because ___. OK?\" and "
+             "only after he says yes send the spec with \"asked\": true. Custom code draws only: it has no "
+             "internet; it gets the card's values and its size in px with window.addEventListener('message', "
+             "(event) => event.data.values / event.data.size). Same name updates that card.",
              {"spec": {"type": "string", "description": "The card as JSON (see the cards tool)"}}),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
              "rule with its number, category, words, when it applies and whether it's on, plus artifact_html, an "
