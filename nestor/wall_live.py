@@ -26,7 +26,7 @@ screen = {}  # What the wall last said it shows (see describe_screen), with "at"
 TWEAKS_PATH = os.path.join(DATA_DIR, "wall_tweaks.json")
 RAIL_CARDS = ("later", "trains", "foil", "music")  # The rail's cards that can be hidden for the day
 COMMANDS = ("open", "close", "flip", "list", "stops", "scroll", "week", "off", "wake", "dim", "bright", "hide",
-            "unhide", "keep_on", "press", "glow")
+            "unhide", "keep_on", "press", "glow", "card", "card_close", "card_keep_up")
 last_action = None  # John's last wall action and how to undo it: {"did": "...", "undo": [(action, args), ...]}
 
 # Tell everyone watching the feed that something changed
