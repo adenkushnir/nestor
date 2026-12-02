@@ -48,10 +48,12 @@ WEB_SEARCH = {"type": "web_search_20260209", "name": "web_search", "max_uses": 8
 log = logging.getLogger(__name__)
 
 # A tool definition for Claude: every listed property is required, and tools with several inputs get a strict schema
-# (Claude allows at most 20 strict tools, and a tool with one input or none has little to check)
-def tool(name, description, properties=None):
+# unless strict says otherwise (Claude allows at most 20 strict tools, their schemas together must stay small enough,
+# and a tool with one input or none has little to check)
+def tool(name, description, properties=None, strict=None):
     properties = properties or {}
-    return {"name": name, "description": description, "strict": len(properties) > 1,
+    strict = len(properties) > 1 if strict is None else strict
+    return {"name": name, "description": description, "strict": strict,
             "input_schema": {"type": "object", "properties": properties, "required": list(properties),
                              "additionalProperties": False}}
 
@@ -191,8 +193,10 @@ def tool_definitions():
              "where it changed, so just say one short line about it.",
              {"action": {"type": "string", "enum": list(WALL_ACTIONS)},
               "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
-              "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}}),
-        tool("cards", "Cards on the wall, built only from the wall's pieces. make (spec: the card as JSON; value \"new\" for a "
+              "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}},
+             strict=False),  # not strict: its long list of actions would make Claude's tool grammar too big
+        tool("cards", "Cards on the wall, built only from the wall's pieces. make (spec: the card as JSON; value "
+             "\"new\" for a "
              "second with the same name) or edit (name + spec) a card; show, close, keep_up, favourite, "
              "unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
              "\"days\": \"weekdays\"} or {\"plan\": \"flight\", \"before_minutes\": 180}), unschedule; list "
@@ -214,7 +218,8 @@ def tool_definitions():
               "name": {"type": "string", "description": "The card's name (empty for make and list)"},
               "spec": {"type": "string", "description": "For make and edit: the card as JSON; empty otherwise"},
               "value": {"type": "string", "description": "For rename, schedule, cant_make, or \"new\" with make; "
-                                                         "empty otherwise"}}),
+                                                         "empty otherwise"}},
+             strict=False),  # not strict, like wall_control: Nestor checks its inputs itself
         tool("plan_journey", "Plan how the user would get somewhere, step by step (walks, each train or bus with its "
              "stops and times, transfers, or a drive), and show it on the wall. Use it for 'show me the journey to X', "
              "'how would I get to X by bus', 'help me plan a trip to X using ...', and to re-plan for follow-ups "
