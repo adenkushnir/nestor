@@ -27,6 +27,9 @@ PC on the same Wi-Fi.
 
 Nestor talks to the speaker over the Cast protocol on your local network (no Google account or cloud needed). It turns
 text into speech with Microsoft Edge neural voices and serves the audio from the PC so the speaker can play it.
+Everything it says can come through as a 1920s radio announcer (a little brisker and brighter, through a thin, gritty
+old wireless set with soft static); Claude Desktop switches it on and off. If the radio version fails or would make
+him wait over a second, that line goes out in his normal voice, so he's never silent.
 
 ## Setup (Windows, Git Bash)
 
