@@ -1,12 +1,11 @@
 # John's 1920s wireless voice: the same words, said a little brisker and brighter, then played through an old radio
 # set (a thin small speaker with a nasal middle, an old broadcast compressor, valve grit, a faint boxy echo and a soft
 # bed of static under his words). Everything Nestor says goes through it while it's on; Claude Desktop switches it off
-# and on (remembered through restarts). It's made beside his normal voice and only used when it's ready in time, so
-# he's never silent: any failure, or more than a second's wait, and that line goes out in his normal voice.
+# and on (remembered through restarts). While it's on, every line waits for its radio version; only if that fails
+# does the line go out in his normal voice, so he's never silent.
 import hashlib
 import logging
 import os
-import threading
 import numpy
 from scipy import signal
 from nestor import tts
@@ -34,7 +33,6 @@ STATIC_DB = -30  # the static under his words, in dB under his voice
 LOUDER_DB = 3  # turned up to sound as loud as his full voice does
 LEAD_SECONDS = 0.03  # the quiet kept before his first word
 TAIL_SECONDS = 0.15  # and after his last
-EXTRA_SECONDS = 1.0  # the longest he waits for the radio version once his normal voice is ready
 log = logging.getLogger(__name__)
 
 # The voice he's using: "radio" (the default) or "normal"
@@ -115,38 +113,19 @@ def make_radio(text, voice):
     os.replace(partial, path)  # Only a complete file gets the real name
     return file_name
 
-# The speech file for a line in the voice he's using: the radio version while it's on and ready within a second of his
-# normal voice (made side by side); otherwise, or if it fails, his normal voice, so he's never silent
+# The speech file for a line in the voice he's using: the radio version while it's on, however long it takes to make;
+# his normal voice only if it fails, so he's never silent
 def speech(text, voice, rate, pitch):
     # His normal voice is used as it always was
     if style() != "radio":
         return tts.make_speech(text, voice, rate, pitch)
-    made = {}
 
-    # The radio version is made in the background
-    def make():
-        # Any failure is kept and his normal voice is used
-        try:
-            made["file"] = make_radio(text, voice)
-        except Exception as error:
-            made["error"] = error
-    worker = threading.Thread(target=make, name="radio-voice", daemon=True)
-    worker.start()
-
-    # His normal voice is made meanwhile, as the fallback
+    # The radio version, or his normal voice if it can't be made
     try:
-        normal = tts.make_speech(text, voice, rate, pitch)
+        return make_radio(text, voice)
     except Exception as error:
-        normal, problem = None, error
-    worker.join(EXTRA_SECONDS if normal else None)
-
-    # The radio version when it's ready, his normal voice otherwise
-    if made.get("file"):
-        return made["file"]
-    elif normal:
-        log.info("Normal voice for %r: %s", text[:60], made.get("error") or "the radio version took too long")
-        return normal
-    raise problem
+        log.info("Normal voice for %r: %s", text[:60], error)
+        return tts.make_speech(text, voice, rate, pitch)
 
 # Seconds into a line's speech file until its last word ends: a radio version is trimmed to just after its last word,
 # so its own length tells; his normal voice asks the voice service (0 when it can't say)
