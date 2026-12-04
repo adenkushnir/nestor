@@ -9,6 +9,7 @@ from nestor import datebook
 from nestor import govee
 from nestor import john_rules
 from nestor import memory
+from nestor import radio_voice
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
@@ -165,6 +166,10 @@ def connector_tool_definitions():
     return tools + [
         tool("speak", "Say something out loud on the Google speaker at home. During the sleeping period it's held "
              "and said in the morning instead.", {"text": TEXT}),
+        tool("radio_voice", "Claude Desktop only: switch how John sounds between his 1920s radio announcer voice and "
+             "his normal voice (only the sound changes, never his words). Remembered through restarts. He says one "
+             "short line in the new voice so Aden hears it took (held until morning in the sleeping period).",
+             {"on": {"type": "boolean", "description": "true for the radio voice, false for his normal voice"}}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
@@ -292,6 +297,10 @@ class JohnTools:
             return json.dumps({"shown": wall_live.show(arguments["view"])})
         elif name == "speak":
             return json.dumps({"status": self.announcer.alert(arguments["text"], "claude")})
+        elif name == "radio_voice":
+            radio_voice.set_style("radio" if arguments["on"] else "normal")
+            line = "Back on the wireless." if arguments["on"] else "Normal voice it is."
+            return json.dumps({"voice": radio_voice.style(), "said": self.announcer.alert(line, "claude")})
         elif name == "home_status":
             return self.context(datetime.datetime.now(), first_turn=False)
         elif name == "remember":
