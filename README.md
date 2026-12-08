@@ -442,9 +442,11 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   rainy night: John at his desk in his trench coat, with a slim strip on top for the time, the weather, running
   timers and your next plan. It shows what Claude Code is doing on the PC: a tab along the bottom for each session
   (working, needs you, done), John typing while Claude works, and his phone ringing with his eyes flaring when Claude
-  asks you something; tap the phone or that tab and he picks up while a paper shows the question (you answer on the
-  PC). Tap the lamp to switch it off, the radio for the briefing as a bulletin, the filing cabinet for what Claude
-  finished today, John for a status report, a tab for a line about that session, and the door to leave. The office
+  asks you something; tap the phone or that tab and he picks up and reads the question out while a paper shows it
+  (you answer on the PC). John says Claude's news out loud as it happens ("Phone's for you boss", "Nestor's done sir")
+  and answers taps the same way, with nothing written on the screen: tap him for a status report, a tab for a line
+  about that session, the lamp to switch it off, and the radio for a random line from his station. The filing cabinet
+  shows what Claude finished today, and the door leaves. The office
   steps aside for anything that rings, a bigger screen or a card John puts up, and the night clock takes over at
   bedtime. The garden scene rests while it's open, and the lite look swaps the pictures without fading. Sessions come
   in through `POST /office/session`; `/screen/office-test.html` has buttons that pretend to be Claude Code.

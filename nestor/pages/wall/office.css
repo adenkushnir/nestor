@@ -27,9 +27,6 @@
 .onote { left: 500px; width: 284px; }
 .onote div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
 .ocabinet { left: 16px; width: 240px; }
-.oline { position: absolute; left: 40px; right: 40px; bottom: 58px; text-align: center; pointer-events: none;
-  font-family: "Courier New", "DejaVu Sans Mono", monospace; font-size: 17px; line-height: 1.3;
-  text-shadow: 0 2px 6px #000, 0 0 3px #000; }
 .otabs { position: absolute; left: 12px; right: 12px; bottom: 0; display: flex; align-items: flex-end; gap: 6px; }
 .otab { height: 44px; min-width: 0; padding: 0 14px; display: flex; align-items: center; border-radius: 6px 6px 0 0;
   background: #cfc6b0; color: #1b1813; font-size: 16px; font-weight: 600; white-space: nowrap; }

@@ -433,8 +433,18 @@ def create_app(announcer, settings):
             return jsonify(error=str(problem)), 400
         return error or jsonify(shown=shown["name"])
 
+    # John says a line of his office's on the speaker, without the chime (nothing in the sleeping period); returns
+    # what he said ("" for nothing)
+    def john_says(line):
+        # Nothing to say, or everyone's asleep
+        if not line or announcer.quiet_hours.is_quiet():
+            return ""
+        announcer.say(line, with_chime=False)
+        return line
+
     # What a Claude Code session is doing, from its hook on the PC (or the office's test page): {"session": "...",
-    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "..."}; answers the office's state
+    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "..."}; John says the news out
+    # loud (Claude just started needing you, or just finished); answers the office's state
     @app.post("/office/session")
     def office_session():
         body, error = read_body()
@@ -445,10 +455,29 @@ def create_app(announcer, settings):
 
         # An unknown state or a missing session id is explained
         try:
-            return jsonify(office.set_session(body.get("session"), body.get("project"), str(body.get("state") or ""),
-                                              body.get("question")))
+            news = office.set_session(body.get("session"), body.get("project"), str(body.get("state") or ""),
+                                      body.get("question"))
         except ValueError as problem:
             return jsonify(error=str(problem)), 400
+        john_says(news)
+        return jsonify(office.office_state())
+
+    # A tap in the office that John answers out loud: {"what": "john", "tab", "phone", "lamp" or "radio", "session":
+    # "..."}; answers {"said": "..."} ("" when he stays quiet). He reads Claude's question even while the speaker is
+    # busy; his other lines wait for quiet, so quick taps don't pile up.
+    @app.post("/office/tap")
+    def office_tap():
+        body, error = read_body()
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices, with a body that can be read
+        if refused or error:
+            return refused or error
+        what = str(body.get("what") or "")
+        session_id = str(body.get("session") or "")
+        asked = what == "phone" and bool(session_id)
+        line = office.tap_line(what, session_id) if asked or not announcer.busy() else ""
+        return jsonify(said=john_says(line))
 
     # The office's test page: {"do": "open"} or "close" (the office on the wall), "pose" with {"pose": "feet"} (forces
     # John's pose; "" lets the office choose again) or "clear" (empties the office); answers the office's state

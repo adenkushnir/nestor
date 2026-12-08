@@ -1,14 +1,13 @@
 // John's office: a full-screen noir scene over the wall. John sits at his desk in the pose that fits what Claude Code is
 // doing on the PC (typing while it works, his phone ringing when it asks you something), under a slim strip with the
 // time, the weather and the next plan, and over a tab for each Claude session. Things to tap: the lamp, the radio, the
-// filing cabinet, the phone, John, a tab, and the door (which leaves). It opens with a tap on the hare or by asking
-// John, steps aside for anything that rings and for the bigger screens, and gives way to the night clock.
+// filing cabinet, the phone, John, a tab, and the door (which leaves). John answers taps out loud on the speaker (Nestor
+// picks his line); nothing he says is written on the screen. It opens with a tap on the hare or by asking John, steps
+// aside for anything that rings and for the bigger screens, and gives way to the night clock.
 const OFFICE_POSES = ["sit", "typing", "phone", "feet", "rain", "file", "dozing", "lampoff"];
 const OFFICE_FADE_MS = 900;  // One pose fades into the next over this long
-const OFFICE_LINE_MS = 7000;  // A line of John's stays up this long
 const OFFICE_NOTE_MS = 15000;  // Claude's question, and the cabinet's list, stay up this long
 const OFFICE_ASIDE_MS = 30000;  // The office steps aside this long for a card John puts up
-const OFFICE_BULLETIN_MS = 60000;  // The radio reads one bulletin at a time
 const OFFICE_TABS = 3;  // More sessions than this share a "+2 more" tab
 // Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
@@ -16,9 +15,8 @@ const OFFICE_SPOTS = {lamp: [240, 205, 72, 80], radio: [96, 150, 88, 80], cabine
   phone: [498, 266, 76, 68], john: [356, 170, 94, 120], door: [684, 120, 92, 250]};
 const OFFICE_PHONE = [536, 300];
 const OFFICE_EYES = [[391, 203], [415, 203]];
-const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, line: "",
-  lineUntil: 0, asideUntil: 0, bulletinUntil: 0, commandSeen: null, states: null, built: false, pictures: [],
-  drawn: "", strip: ""};
+const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, asideUntil: 0,
+  commandSeen: null, built: false, pictures: [], drawn: "", strip: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -69,41 +67,6 @@ function officeShowing() {
 function officeClock(moment) {
   return `${moment.getHours() % 12 || 12}:${String(moment.getMinutes()).padStart(2, "0")} ` +
     `${moment.getHours() < 12 ? "AM" : "PM"}`;
-}
-
-// How long a session's turn has run, in John's words: "12 minutes in."
-function officeMinutes(session) {
-  const minutes = Math.floor((Date.now() - Date.parse(session.started)) / 60000);
-  return minutes < 1 ? "Just started." : minutes === 1 ? "A minute in." : `${minutes} minutes in.`;
-}
-
-// John's line about one session: what Claude is on and for how long, that it waits for you, or when it finished
-function officeSessionLine(session) {
-  // Each state has its own line
-  if (session.state === "working") {
-    return `Claude's on ${session.project} chief. ${officeMinutes(session)}`;
-  } else if (session.state === "needs") {
-    return `Phone's for you boss. It's Claude, about ${session.project}.`;
-  }
-  return `${session.project}'s done sir. Finished at ${officeClock(new Date(session.since))}.`;
-}
-
-// John's status report (a tap on him): the most pressing session, or a dry line when nothing runs
-function officeReport(info) {
-  const mode = officeMode(info.sessions);
-
-  // Nothing running: the last thing that closed today, if anything did
-  if (mode === "idle") {
-    return info.closed.length ? `All quiet sir. ${info.closed[0].project} closed at ${info.closed[0].time}.` :
-      "Nothing running boss. Claude's gone home.";
-  }
-  return officeSessionLine(info.sessions.find((session) => session.state === mode));
-}
-
-// Put a line of John's under the scene for a while ("" takes it away)
-function officeSay(text) {
-  office.line = text;
-  office.lineUntil = text ? Date.now() + OFFICE_LINE_MS : 0;
 }
 
 // The picture file for a pose
@@ -195,23 +158,6 @@ function officeCabinet(closed) {
     `${rows || "<div>Nothing yet.</div>"}</div>`;
 }
 
-// John speaks up when a session starts needing you or finishes (not for what was already so when the office opened)
-function officeNews(sessions) {
-  const states = {};
-
-  // Each session's state now, against the one before
-  for (const session of sessions) {
-    const before = office.states && office.states[session.id];
-    states[session.id] = session.state;
-
-    // Only a change to needing you or to done is news
-    if (office.states && before !== session.state && session.state !== "working") {
-      officeSay(officeSessionLine(session));
-    }
-  }
-  office.states = states;
-}
-
 // Step aside for a card John just put up on the wall (ones sent before the page loaded are only noted)
 function officeAside() {
   const commands = live.commands || [];
@@ -230,7 +176,7 @@ function officeAside() {
 }
 
 // Draw the office (every second and with each live update): John's pose, the lamp's dark, the strip, and over the
-// scene the phone's rings, the papers, John's line and the tabs. The scene behind rests while it shows.
+// scene the phone's rings, the papers and the tabs. The scene behind rests while it shows.
 function drawOffice() {
   const holder = document.getElementById("office");
 
@@ -255,14 +201,11 @@ function drawOffice() {
   const info = officeData();
   const reading = officeReading(info.sessions);
   const pose = officePose();
-  const now = Date.now();
-  officeNews(info.sessions);
   showOfficePose(pose);
   document.getElementById("officeDim").style.opacity = office.lampOff && pose !== "lampoff" ? "0.45" : "0";
   const strip = officeStrip();
   const over = (officeMode(info.sessions) === "needs" && !reading ? officeRings() : "") +
-    (reading ? officeNote(reading) : "") + (now < office.cabinetUntil ? officeCabinet(info.closed) : "") +
-    (now < office.lineUntil ? `<div class="oline">John: “${esc(office.line)}”</div>` : "") +
+    (reading ? officeNote(reading) : "") + (Date.now() < office.cabinetUntil ? officeCabinet(info.closed) : "") +
     officeTabs(info.sessions);
 
   // Only a change is drawn again (so the phone's rings don't start over every second)
@@ -278,14 +221,14 @@ function drawOffice() {
   }
 }
 
-// Open the office over the wall, as it is when John has just sat down: lamp on, no papers, no line
+// Open the office over the wall, as it is when John has just sat down: lamp on, no papers
 function openOffice() {
   // A bigger screen makes way
   if (big.open) {
     closeBig();
   }
-  Object.assign(office, {open: true, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, line: "",
-    lineUntil: 0, asideUntil: 0, states: null});
+  Object.assign(office, {open: true, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0,
+    asideUntil: 0});
   drawOffice();
 }
 
@@ -295,42 +238,34 @@ function closeOffice() {
   drawOffice();
 }
 
-// The radio: John reads the briefing on the speaker as a bulletin, one at a time
-async function officeBulletin() {
-  const hour = new Date().getHours();
-  const edition = hour < 12 ? "morning" : hour < 18 ? "afternoon" : hour < 22 ? "evening" : "late";
-
-  // One is still on the air
-  if (Date.now() < office.bulletinUntil) {
-    officeSay("The bulletin's on the air boss.");
-    return;
-  }
-  office.bulletinUntil = Date.now() + OFFICE_BULLETIN_MS;
-  officeSay(`On the air: the ${edition} bulletin.`);
-
+// Have John answer a tap out loud on the speaker: Nestor picks his line for what was tapped ("john", "tab", "phone",
+// "lamp" or "radio", with the session it's about)
+async function officeTell(what, session) {
   // A failed call says so rather than nothing
   try {
-    const reply = await fetch("/briefing", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: "{}", signal: AbortSignal.timeout(20000)});
+    const reply = await fetch("/office/tap", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({what, session: session || ""}), signal: AbortSignal.timeout(10000)});
 
-    // Nestor refused: the radio can be tried again
+    // Nestor refused
     if (!reply.ok) {
-      office.bulletinUntil = 0;
       showToast("Nestor didn't answer; try again");
     }
   } catch (error) {
-    office.bulletinUntil = 0;
     showToast("Nestor didn't answer; try again");
   }
 }
 
-// Pick up the phone for a session that needs you: John goes on the phone and its question shows on a paper (a second
-// tap hangs up)
+// Pick up the phone for a session that needs you: John goes on the phone, reads its question out loud and a paper
+// shows it (a second tap hangs up)
 function officeRead(session) {
   const up = office.reading === session.id && Date.now() < office.noteUntil;
   office.reading = session.id;
   office.noteUntil = up ? 0 : Date.now() + OFFICE_NOTE_MS;
-  officeSay("");
+
+  // Picking up reads the question; hanging up says nothing
+  if (!up) {
+    officeTell("phone", session.id);
+  }
 }
 
 // A tap in the office: a tab, the door, a paper, the lamp, the radio, the filing cabinet, the phone or John
@@ -346,7 +281,7 @@ function officeTap(event) {
   if (tabbed && tabbed.state === "needs") {
     officeRead(tabbed);
   } else if (tabbed) {
-    officeSay(officeSessionLine(tabbed));
+    officeTell("tab", tabbed.id);
   } else if (what === "door") {
     office.open = false;
   } else if (what === "paper") {
@@ -354,17 +289,21 @@ function officeTap(event) {
     office.cabinetUntil = 0;
   } else if (what === "lamp") {
     office.lampOff = !office.lampOff;
-    officeSay(office.lampOff ? "I do my best thinking in the dark boss." : "");
+
+    // He only has something to say about the dark
+    if (office.lampOff) {
+      officeTell("lamp");
+    }
   } else if (what === "radio") {
-    officeBulletin();
+    officeTell("radio");
   } else if (what === "cabinet") {
     office.cabinetUntil = Date.now() < office.cabinetUntil ? 0 : Date.now() + OFFICE_NOTE_MS;
   } else if (what === "phone" && needing.length) {
     officeRead(needing[0]);
   } else if (what === "phone") {
-    officeSay("Nobody on the line boss.");
+    officeTell("phone");
   } else if (what === "john") {
-    officeSay(officeReport(info));
+    officeTell("john");
   }
   drawOffice();
 }
