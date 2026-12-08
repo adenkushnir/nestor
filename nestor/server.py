@@ -462,9 +462,25 @@ def create_app(announcer, settings):
         john_says(news)
         return jsonify(office.office_state())
 
-    # A tap in the office that John answers out loud: {"what": "john", "tab", "phone", "lamp" or "radio", "session":
-    # "..."}; answers {"said": "..."} ("" when he stays quiet). He reads Claude's question even while the speaker is
-    # busy; his other lines wait for quiet, so quick taps don't pile up.
+    # The office's record player: pause the music if it's playing, otherwise carry on where Spotify left off; answers
+    # {"music": "playing" or "paused"}, or an error with the reason
+    def record_tap():
+        # Spotify needs setting up first
+        if not spotify.music or not spotify.music.signed_in():
+            return jsonify(error="Spotify isn't set up yet"), 503
+
+        # Spotify's refusal is passed on in plain words
+        try:
+            playing = spotify.music.is_playing()
+            spotify.music.control("pause" if playing else "resume")
+        except spotify.SpotifyError as problem:
+            return jsonify(error=str(problem)), 502
+        return jsonify(music="paused" if playing else "playing")
+
+    # A tap in the office: {"what": "john", "tab", "phone", "lamp" or "radio", "session": "..."}, which John answers
+    # out loud; answers {"said": "..."} ("" when he stays quiet). He reads Claude's question even while the speaker is
+    # busy; his other lines wait for quiet, so quick taps don't pile up. {"what": "record"} plays or pauses Spotify
+    # instead and answers {"music": "playing" or "paused"}.
     @app.post("/office/tap")
     def office_tap():
         body, error = read_body()
@@ -475,6 +491,10 @@ def create_app(announcer, settings):
             return refused or error
         what = str(body.get("what") or "")
         session_id = str(body.get("session") or "")
+
+        # The record player works the music; nothing is said
+        if what == "record":
+            return record_tap()
         asked = what == "phone" and bool(session_id)
         line = office.tap_line(what, session_id) if asked or not announcer.busy() else ""
         return jsonify(said=john_says(line))

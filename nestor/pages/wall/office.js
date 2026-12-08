@@ -1,22 +1,47 @@
 // John's office: a full-screen noir scene over the wall. John sits at his desk in the pose that fits what Claude Code is
 // doing on the PC (typing while it works, his phone ringing when it asks you something), under a slim strip with the
 // time, the weather and the next plan, and over a tab for each Claude session. Things to tap: the lamp, the radio, the
-// filing cabinet, the phone, John, a tab, and the door (which leaves). John answers taps out loud on the speaker (Nestor
-// picks his line); nothing he says is written on the screen. It opens with a tap on the hare or by asking John, steps
-// aside for anything that rings and for the bigger screens, and gives way to the night clock.
+// filing cabinet, the phone, the record player (plays or pauses Spotify), John, a tab, and the door (which leaves).
+// John answers taps out loud on the speaker (Nestor picks his line); nothing he says is written on the screen. Rain
+// runs down the window, a car's lights pass now and then, the lamp flickers, and a record spins while music plays.
+// It opens with a tap on the hare or by asking John, steps aside for anything that rings and for the bigger screens,
+// and gives way to the night clock; cards John puts up while it's open show over it.
 const OFFICE_POSES = ["sit", "typing", "phone", "feet", "rain", "file", "dozing", "lampoff"];
 const OFFICE_FADE_MS = 900;  // One pose fades into the next over this long
 const OFFICE_NOTE_MS = 15000;  // Claude's question, and the cabinet's list, stay up this long
-const OFFICE_ASIDE_MS = 30000;  // The office steps aside this long for a card John puts up
+const OFFICE_MUSIC_MS = 8000;  // A tap on the record player is believed this long, until Nestor's next look at Spotify
 const OFFICE_TABS = 3;  // More sessions than this share a "+2 more" tab
 // Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
 const OFFICE_SPOTS = {lamp: [240, 205, 72, 80], radio: [96, 150, 88, 80], cabinet: [76, 266, 96, 96],
-  phone: [498, 266, 76, 68], john: [356, 170, 94, 120], door: [684, 120, 92, 250]};
+  phone: [498, 266, 76, 68], record: [594, 232, 76, 72], john: [356, 170, 94, 120], door: [684, 120, 92, 250]};
 const OFFICE_PHONE = [536, 300];
 const OFFICE_EYES = [[391, 203], [415, 203]];
-const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, asideUntil: 0,
-  commandSeen: null, built: false, pictures: [], drawn: "", strip: ""};
+// The window's glass that shows around John in each pose, as shapes inside the rain's box (which starts at 320,130):
+// the rain is cut to them, so it never falls across his ears or his chair
+const OFFICE_PANE = " M173 57 L257 57 L257 137 L173 137 Z";
+const OFFICE_SIT_GLASS = "M1 1 L34 1 L36 20 L42 40 L50 57 L55 64 L17 64 L13 72 L12 137 L1 137 Z M66 1 L95 1 L90 27 " +
+  "L87 47 L80 53 L74 53 L71 47 L69 27 Z M129 1 L158 1 L158 137 L152 137 L151 72 L147 65 L111 65 L111 57 L116 40 " +
+  "L124 20 Z" + OFFICE_PANE;
+const OFFICE_GLASS = {sit: OFFICE_SIT_GLASS, file: OFFICE_SIT_GLASS, lampoff: OFFICE_SIT_GLASS,
+  typing: "M1 1 L27 1 L29 20 L35 40 L43 57 L45 64 L17 64 L13 72 L12 137 L1 137 Z M66 1 L105 1 L89 27 L78 46 L73 51 " +
+    "L69 49 L68 27 Z M140 1 L158 1 L158 137 L152 137 L151 72 L147 65 L109 65 L107 53 L125 27 Z" + OFFICE_PANE,
+  phone: "M1 1 L34 1 L36 20 L42 40 L50 57 L55 64 L17 64 L13 72 L12 137 L1 137 Z M66 1 L95 1 L90 27 L87 47 L80 53 " +
+    "L74 53 L71 47 L69 27 Z M129 1 L158 1 L158 137 L152 137 L151 72 L147 65 L133 65 L131 59 L111 59 L111 57 " +
+    "L116 40 L124 20 Z" + OFFICE_PANE,
+  feet: "M1 1 L35 1 L39 20 L44 40 L52 57 L55 63 L17 67 L12 75 L11 137 L1 137 Z M67 1 L95 1 L91 27 L87 46 L80 51 " +
+    "L75 51 L71 46 L71 27 Z M133 1 L158 1 L158 69 L155 69 L148 63 L113 63 L113 56 L125 27 Z M173 57 L257 57 " +
+    "L257 137 L247 137 L247 82 L173 82 Z",
+  rain: "M1 1 L33 1 L36 20 L42 37 L49 50 L51 60 L22 63 L14 72 L13 137 L1 137 Z M66 1 L92 1 L86 27 L81 42 L77 47 " +
+    "L71 47 L67 42 L67 27 Z M129 1 L158 1 L158 137 L152 137 L151 73 L146 63 L107 60 L107 52 L117 27 Z" + OFFICE_PANE,
+  dozing: "M1 44 L12 62 L12 137 L1 137 Z M35 1 L127 1 L114 10 L97 28 L83 29 L64 28 L56 13 L35 3 Z M158 16 L158 137 " +
+    "L152 137 L151 72 L147 65 L124 65 L124 57 L143 35 L157 16 Z" + OFFICE_PANE};
+// Drops that run down the glass: each one's left and top in the rain's box, how long its run takes and how far in it
+// starts (seconds)
+const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138, 30, 5.5, 2.2], [148, 70, 6, 0.4],
+  [186, 66, 4.5, 2.8], [204, 84, 7, 4.6], [226, 62, 5.5, 1.6], [244, 90, 6.5, 3.9]];
+const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
+  music: "", musicUntil: 0, rainTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -57,10 +82,23 @@ function officePose() {
   return office.lampOff ? "lampoff" : "sit";
 }
 
-// Return true if the office is on screen: open, with nothing it steps aside for (a ring, a bigger screen, a card John
-// just put up)
+// Return true if the office is on screen: open, with nothing it steps aside for (a ring, a bigger screen)
 function officeShowing() {
-  return office.open && !live.ringing && !big.open && Date.now() > office.asideUntil;
+  return office.open && !live.ringing && !big.open;
+}
+
+// The music as the office sees it: "playing", "paused" (by a tap on the record player here) or "" (nothing on). A
+// tap's own answer counts for a few seconds, until Nestor has looked at Spotify again.
+function officeMusic() {
+  // A fresh tap knows best; then what Nestor says is playing; a pause made here stays until something plays
+  if (Date.now() < office.musicUntil) {
+    return office.music;
+  } else if (data && data.music) {
+    office.music = "playing";
+  } else if (office.music === "playing") {
+    office.music = "";
+  }
+  return office.music;
 }
 
 // A time as the wall shows it: "9:41 PM"
@@ -91,17 +129,55 @@ function showOfficePose(pose) {
   void top.offsetWidth;  // so the fade starts from clear
   top.style.transition = wall.lite || !office.pose ? "none" : `opacity ${OFFICE_FADE_MS}ms ease-in-out`;
   top.style.opacity = "1";
+  officeRain(pose, !office.pose);
   office.pose = pose;
 }
 
-// Build the office's layers once: the two pictures a fade needs, the lamp's dark, the tap spots, what's drawn over the
-// scene and the strip; every pose's picture is fetched now, so the first fade to it doesn't wait
+// Cut the rain to the glass around John's new pose: it fades out while the pictures cross-fade and comes back once
+// he has settled (at once when the office has just opened)
+function officeRain(pose, atOnce) {
+  const rain = document.getElementById("officeRain");
+  rain.style.opacity = "0";
+  clearTimeout(office.rainTimer);
+  office.rainTimer = setTimeout(() => {
+    rain.style.clipPath = `path('${OFFICE_GLASS[pose]}')`;
+    rain.style.opacity = "1";
+  }, atOnce ? 0 : OFFICE_FADE_MS);
+}
+
+// A see-through tile of rain streaks for the window, as a picture the styles can repeat: thin bright lines of
+// different lengths, each whole inside the tile so it repeats without a seam
+function officeRainTile(width, height, count, longest) {
+  let lines = "";
+
+  // Each streak: somewhere in the tile, some longer and brighter than others
+  for (let i = 0; i < count; i++) {
+    const length = longest * (0.45 + 0.55 * Math.random());
+    const x = (1 + Math.random() * (width - 2)).toFixed(1);
+    const y = Math.random() * (height - length);
+    lines += `<line x1="${x}" y1="${y.toFixed(1)}" x2="${x}" y2="${(y + length).toFixed(1)}" ` +
+      `stroke-opacity="${(0.25 + 0.45 * Math.random()).toFixed(2)}"/>`;
+  }
+  const picture = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" stroke="#fff" ` +
+    `stroke-linecap="round">${lines}</svg>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(picture)}')`;  // single quotes: it goes inside style="..."
+}
+
+// Build the office's layers once: the two pictures a fade needs, the rain on the window (two layers of streaks and a
+// few drops), a passing car's lights, the lamp's flicker and its dark, the tap spots, what's drawn over the scene and
+// the strip; every pose's picture is fetched now, so the first fade to it doesn't wait
 function buildOffice() {
+  const drops = OFFICE_DROPS.map(([left, top, seconds, into]) => `<i class="odrop" style="left:${left}px;` +
+    `top:${top}px;animation-duration:${seconds}s;animation-delay:-${into}s"></i>`).join("");
+  const rain = '<div class="orain" id="officeRain" style="opacity:0"><div class="ostreaks far">' +
+    `<i style="background-image:${officeRainTile(90, 150, 16, 16)}"></i></div><div class="ostreaks near">` +
+    `<i style="background-image:${officeRainTile(110, 190, 12, 30)}"></i></div>${drops}</div>`;
   const spots = Object.entries(OFFICE_SPOTS).map(([name, [left, top, width, height]]) =>
     `<div class="ospot" data-office="${name}" style="left:${left}px;top:${top}px;width:${width}px;` +
     `height:${height}px"></div>`).join("");
   document.getElementById("office").innerHTML = '<div class="opose" id="officeBase"></div>' +
-    '<div class="opose" id="officeTop"></div><div class="odim" id="officeDim"></div>' + spots +
+    `<div class="opose" id="officeTop"></div>${rain}<div class="osweep"></div>` +
+    '<div class="oflick" id="officeFlick"></div><div class="odim" id="officeDim"></div>' + spots +
     '<div id="officeOver"></div><div class="ostrip" id="officeStrip"></div>';
   office.pictures = OFFICE_POSES.map((pose) => {
     const picture = new Image();
@@ -122,7 +198,22 @@ function officeStrip() {
     `${clockLeft((Date.parse(timer.ends) - now.getTime()) / 1000)}</span>`).join("");
   const plan = next ? `Next: ${esc(next.title)} · ${esc(next.time)} ${esc(next.ampm)}` : data ? "Nothing else today" :
     "";
-  return `<span class="oclock">${officeClock(now)}</span>${sky}${timers}<span class="onext">${plan}</span>`;
+  const music = data && data.music;
+  const song = music && officeMusic() === "playing" ? `<span class="osong">♪ ${esc(music.track)}` +
+    `${music.artists.length ? ` · ${esc(music.artists[0])}` : ""}</span>` : "";
+  return `<span class="oclock">${officeClock(now)}</span>${sky}${timers}${song}<span class="onext">${plan}</span>`;
+}
+
+// The record over the record player: it spins, with notes drifting up, while Spotify plays, and sits still when the
+// music was paused from here (nothing shows when nothing is on)
+function officeRecord(music) {
+  // Nothing on the turntable
+  if (!music) {
+    return "";
+  }
+  const notes = music === "playing" ? '<i class="otune">♪</i><i class="otune second">♫</i>' +
+    '<i class="otune third">♪</i>' : "";
+  return `<div class="odisc${music === "paused" ? " still" : ""}"></div>${notes}`;
 }
 
 // The tabs along the bottom, one for each Claude session (the ones that need you first), and "+2 more" past three
@@ -158,25 +249,9 @@ function officeCabinet(closed) {
     `${rows || "<div>Nothing yet.</div>"}</div>`;
 }
 
-// Step aside for a card John just put up on the wall (ones sent before the page loaded are only noted)
-function officeAside() {
-  const commands = live.commands || [];
-  const last = commands.length ? commands[commands.length - 1].id : 0;
-
-  // The first look only notes where the commands are; after that a new card moves the office out of the way
-  if (office.commandSeen === null) {
-    office.commandSeen = last;
-  } else if (last > office.commandSeen) {
-    // Only a card needs the room
-    if (commands.some((command) => command.id > office.commandSeen && command.action === "card")) {
-      office.asideUntil = Date.now() + OFFICE_ASIDE_MS;
-    }
-    office.commandSeen = last;
-  }
-}
-
 // Draw the office (every second and with each live update): John's pose, the lamp's dark, the strip, and over the
-// scene the phone's rings, the papers and the tabs. The scene behind rests while it shows.
+// scene the phone's rings, the record, the papers and the tabs. The scene behind rests while it shows, and the wall's
+// cards come up over it.
 function drawOffice() {
   const holder = document.getElementById("office");
 
@@ -184,9 +259,9 @@ function drawOffice() {
   if (office.open && nightShowing()) {
     office.open = false;
   }
-  officeAside();
   const showing = officeShowing();
   holder.classList.toggle("open", showing);
+  document.getElementById("cardlayer").classList.toggle("overoffice", showing);
   wall.office = showing;
 
   // Nothing to draw while it's away
@@ -203,8 +278,9 @@ function drawOffice() {
   const pose = officePose();
   showOfficePose(pose);
   document.getElementById("officeDim").style.opacity = office.lampOff && pose !== "lampoff" ? "0.45" : "0";
+  document.getElementById("officeFlick").style.display = office.lampOff || pose === "lampoff" ? "none" : "";
   const strip = officeStrip();
-  const over = (officeMode(info.sessions) === "needs" && !reading ? officeRings() : "") +
+  const over = (officeMode(info.sessions) === "needs" && !reading ? officeRings() : "") + officeRecord(officeMusic()) +
     (reading ? officeNote(reading) : "") + (Date.now() < office.cabinetUntil ? officeCabinet(info.closed) : "") +
     officeTabs(info.sessions);
 
@@ -228,7 +304,7 @@ function openOffice() {
     closeBig();
   }
   Object.assign(office, {open: true, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0,
-    asideUntil: 0});
+    openedAt: Date.now()});
   drawOffice();
 }
 
@@ -268,7 +344,31 @@ function officeRead(session) {
   }
 }
 
-// A tap in the office: a tab, the door, a paper, the lamp, the radio, the filing cabinet, the phone or John
+// A tap on the record player: pause Spotify if it's playing, otherwise carry on where it left off. The record follows
+// Nestor's answer at once, and the wall asks again shortly for the song.
+async function officeSpin() {
+  // A failed call, or Spotify's refusal, says why rather than nothing
+  try {
+    const reply = await fetch("/office/tap", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({what: "record"}), signal: AbortSignal.timeout(10000)});
+    const answer = await reply.json();
+
+    // Playing or paused now, or the reason it isn't
+    if (reply.ok) {
+      Object.assign(office, {music: answer.music, musicUntil: Date.now() + OFFICE_MUSIC_MS});
+      drawOffice();
+      setTimeout(refresh, 2500);
+      setTimeout(refresh, OFFICE_MUSIC_MS - 1000);
+    } else {
+      showToast(answer.error || "Nestor didn't answer; try again");
+    }
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
+
+// A tap in the office: a tab, the door, a paper, the lamp, the radio, the record player, the filing cabinet, the phone
+// or John
 function officeTap(event) {
   const spot = event.target.closest("[data-office]");
   const tab = event.target.closest("[data-osession]");
@@ -296,6 +396,8 @@ function officeTap(event) {
     }
   } else if (what === "radio") {
     officeTell("radio");
+  } else if (what === "record") {
+    officeSpin();
   } else if (what === "cabinet") {
     office.cabinetUntil = Date.now() < office.cabinetUntil ? 0 : Date.now() + OFFICE_NOTE_MS;
   } else if (what === "phone" && needing.length) {

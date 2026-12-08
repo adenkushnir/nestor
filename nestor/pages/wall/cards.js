@@ -85,7 +85,7 @@ function pushCard(card) {
   if (index >= 0) {
     cardStack.splice(index, 1);
   }
-  cardStack.push({card, closesAt: cardCloses(card), keepUp});
+  cardStack.push({card, closesAt: cardCloses(card), keepUp, at: Date.now()});
 
   // A slot card goes first in its slot
   if (placeOf(card) !== "big") {
@@ -143,7 +143,7 @@ function syncCards() {
 
 // The card a slot shows now, and which of how many it is (they take turns every 10 seconds); null when it's empty
 function slotTurn(slot) {
-  const items = cardStack.filter((item) => placeOf(item.card) === slot);
+  const items = cardsUp().filter((item) => placeOf(item.card) === slot);
   const turn = turns[slot] || {start: 0, first: ""};
 
   // Nothing in the slot
@@ -262,14 +262,20 @@ function placeCards() {
   }
 }
 
+// The cards that may show now: every card that's up, but over John's office only the ones put up since it opened
+function cardsUp() {
+  return officeShowing() ? cardStack.filter((item) => item.at >= office.openedAt) : cardStack;
+}
+
 // What to draw now: the big stack's top card (with how many wait under it), each slot's card on its turn, and a slot
 // card opened big by a tap; [place, item, options] each
 function cardsToDraw() {
   const wanted = [];
-  const big = cardStack.filter((item) => placeOf(item.card) === "big");
+  const up = cardsUp();
+  const big = up.filter((item) => placeOf(item.card) === "big");
 
   // Each slot that has cards
-  for (const slot of new Set(cardStack.map((item) => placeOf(item.card)))) {
+  for (const slot of new Set(up.map((item) => placeOf(item.card)))) {
     const turn = slot === "big" ? null : slotTurn(slot);
 
     // Slot cards take turns
@@ -282,7 +288,7 @@ function cardsToDraw() {
   if (big.length) {
     wanted.push(["big", big[big.length - 1], {under: big.length - 1}]);
   }
-  const shown = opened && cardStack.find((item) => item.card.id === opened.id);
+  const shown = opened && up.find((item) => item.card.id === opened.id);
 
   // A slot card opened big shows as the side card, until its time is up
   if (shown && Date.now() < opened.until) {
@@ -1305,13 +1311,14 @@ function onTap(event) {
   }
 
   // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise the office's
-  // own taps, a ring button, Close, a ⇄, a card that opens its screen, the hare (his office), or the night clock
+  // own taps (a card over the office keeps its own), a ring button, Close, a ⇄, a card that opens its screen, the hare
+  // (his office), or the night clock
   if (isOff()) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
   } else if (wall.john !== "idle") {
     stopJohn();
-  } else if (officeShowing()) {
+  } else if (officeShowing() && !event.target.closest("#cardlayer .cardbox")) {
     officeTap(event);
   } else if (button) {
     ringButton(button.dataset.ring);
@@ -1347,7 +1354,7 @@ function onTap(event) {
     renderBig();
   } else if (open && !big.open) {
     openBig(open.dataset.open);
-  } else if (!big.open && overHare(event)) {
+  } else if (!big.open && !officeShowing() && overHare(event)) {
     openOffice();
   } else if (event.target.closest("#night")) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
