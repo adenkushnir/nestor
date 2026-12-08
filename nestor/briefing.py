@@ -19,6 +19,7 @@ MAX_WAITING_ITEMS = 3
 MAX_EVENTS = 5
 ONLINE_PLACES = ("http", "www.", "zoom", "meet.google", "teams.microsoft")  # Places not worth reading out
 DAYS = ("today", "tomorrow")
+NO_HOME = "home_location isn't set in config.yaml"  # Why there's no weather when no home was ever given
 log = logging.getLogger(__name__)
 
 # "Good morning", "Good afternoon" or "Good evening" for the time of day
@@ -47,16 +48,18 @@ def build_briefing(settings, now=None, day="today"):
             "datebook": None, "github": overnight_github(now) if day == "today" else []}
     location = str(settings.get("home_location") or "").strip()
 
-    # Weather needs a home location and the internet; without them the briefing goes on without it
+    # Weather needs a home location and the internet; without them the briefing goes on without it, and says so
     if not location:
-        data["weather_problem"] = "home_location isn't set in config.yaml"
+        data["weather_problem"] = NO_HOME
     else:
-        # A failed lookup is noted, not fatal
+        # A failed lookup is noted, not fatal; an old forecast used in place of a new one comes with why
         try:
-            data["weather"] = weather.forecast(location, settings.get("temperature_unit", "fahrenheit"), days_ahead)
+            data["weather"] = weather.forecast(location, settings.get("temperature_unit", "fahrenheit"), days_ahead,
+                                               now)
+            data["weather_problem"] = data["weather"].get("problem") or None
         except Exception as error:
-            log.warning("No weather for the briefing: %s", error)
-            data["weather_problem"] = str(error)
+            log.warning("No weather for the briefing: %s", weather.problem_text(error))
+            data["weather_problem"] = weather.problem_text(error)
 
     # Datebook's part is left out, not fatal, if its snapshot can't be read
     try:
@@ -76,7 +79,7 @@ def spoken_lines(data, now):
         lines = [f"{data['greeting']}. It's {date.strftime('%A')}, {date.strftime('%B')} {date.day}."]
     else:
         lines = [f"Tomorrow is {date.strftime('%A')}, {date.strftime('%B')} {date.day}."]
-    lines += weather_lines(data["weather"], now)
+    lines += weather_lines(data["weather"], now, data["weather_problem"])
     lines += event_lines(data["datebook"], now, data["day"])
     lines += reminder_lines(data)
     lines += datebook_lines(data["datebook"], now, data["day"])
@@ -86,19 +89,25 @@ def spoken_lines(data, now):
         lines += github_lines(data["github"])
     return lines
 
-# The weather: right now and today's high and low, or tomorrow's outlook; rain only when it's likely
-def weather_lines(forecast, now):
-    # No weather, nothing to say
+# The weather: right now and today's high and low, or tomorrow's outlook; rain only when it's likely. Weather that
+# couldn't be loaded (problem: why) is said plainly, and so is an old forecast used in place of a new one.
+def weather_lines(forecast, now, problem=None):
+    # No weather: say so when it couldn't be loaded, and nothing when no home was ever given
     if not forecast:
-        return []
+        return ["I couldn't load the weather just now."] if problem and problem != NO_HOME else []
+    outlook = f"with a high of {forecast['high']} and a low of {forecast['low']}."
 
-    # Today has the temperature now and the sun times; tomorrow just its outlook
-    if forecast["now"] is not None:
-        lines = [f"It's {forecast['now']} degrees and {forecast['conditions']}, with a high of {forecast['high']} "
-                 f"and a low of {forecast['low']}."]
+    # An old forecast says when it's from; then today has the temperature now, tomorrow just its outlook
+    if forecast.get("stale") and forecast["now"] is not None:
+        lines = [f"I couldn't get a fresh forecast. The last one, from {spoken_hhmm(forecast['fetched'][11:16])}, "
+                 f"said {forecast['now']} degrees and {forecast['conditions']}, {outlook}"]
+    elif forecast.get("stale"):
+        lines = [f"I couldn't get a fresh forecast. The last one, from {spoken_hhmm(forecast['fetched'][11:16])}, "
+                 f"said tomorrow looks {forecast['conditions']}, {outlook}"]
+    elif forecast["now"] is not None:
+        lines = [f"It's {forecast['now']} degrees and {forecast['conditions']}, {outlook}"]
     else:
-        lines = [f"Tomorrow looks {forecast['conditions']}, with a high of {forecast['high']} and a low of "
-                 f"{forecast['low']}."]
+        lines = [f"Tomorrow looks {forecast['conditions']}, {outlook}"]
 
     # Rain only gets a mention when it's likely
     if forecast["rain_from"]:

@@ -89,7 +89,8 @@ def tool_definitions():
              "it."),
         tool("goodnight", "The user said 'goodnight' (or going to bed): reads tomorrow's preview aloud, then "
              "starts the sleeping period until morning. It speaks for itself, so add nothing after it."),
-        tool("briefing", "Get the briefing as text, to answer questions about the weather, the day or tomorrow.",
+        tool("briefing", "Get the briefing as text, to answer questions about the weather, the day or tomorrow. "
+             "When the weather couldn't be loaded, or is an old forecast, it says so, with the reason at the end.",
              {"day": {"type": "string", "enum": ["today", "tomorrow"]}}),
         tool("set_volume", "Set the speaker's volume (music, John and everything else).",
              {"percent": {"type": "integer", "description": "0 to 100"}}),
@@ -405,7 +406,9 @@ class JohnTools:
             briefing = routines.goodnight(self.announcer, self.settings)
             return f"Goodnight done: quiet until {briefing['quiet_until']}. Reply with nothing."
         elif name == "briefing":
-            return build_briefing(self.settings, day=arguments["day"])["text"]
+            briefing = build_briefing(self.settings, day=arguments["day"])
+            problem = briefing["weather_problem"]
+            return briefing["text"] + (f" [Weather problem: {problem}]" if problem else "")
         elif name == "set_volume":
             return self.set_volume(arguments["percent"])
         elif name == "recent_alerts":
