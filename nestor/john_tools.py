@@ -121,7 +121,8 @@ def tool_definitions():
               "to_station": {"type": "string", "description": "Station name or code, or empty"},
               "reverse": {"type": "boolean", "description": "True for the saved trip's way back"}}),
         tool("next_buses", "The next Rutgers campus buses leaving a stop (New Brunswick), with live delays when the "
-             "bus is running: route, where it's headed, when it's due and how late. Say the next two in one "
+             "bus is running: route, where it's headed, when it's due, how late, and when it gets to to_stop (when "
+             "one is given). Say the next two in one "
              "sentence, like 'The LX leaves College Ave at 2:16, two minutes late, then another at 2:22'.",
              {"from_stop": {"type": "string", "description": "The stop in the user's words, like 'College Ave' or "
                                                              "'Busch Student Center'"},
@@ -226,8 +227,9 @@ def tool_definitions():
              "plan's title} (title, start, when, place, status); scores {league: nba|wnba|ncaab|nfl|ncaaf|mlb|"
              "nhl|mls|epl, team} (left, right, left_score, right_score, left_record, right_record, left_logo, "
              "right_logo, teams (rows), status, live, ended; no game today: empty, next, last); buses {stop, "
-             "route, to, count} (the next Rutgers buses: stop, buses (lines), bus_rows (rows), route1, due1, "
-             "late1..., soon, empty); feed {url (a free public JSON address), fields: {name: \"path.0.to.value\" "
+             "route, to, count} (the next Rutgers buses: stop, to, buses (lines), bus_rows (rows), route1, due1, "
+             "late1, away1 (minutes until it leaves), arrive1 (when it gets to \"to\")..., soon, empty); feed "
+             "{url (a free public JSON address), fields: {name: \"path.0.to.value\" "
              "or {path, decimals, commas, before, after}}, lists: {name: {path, text, sub, value, icon, max}}} "
              "(any public JSON, free); web {ask, fields: {name: meaning}} (a small web look-up, for anything "
              "else; up to 100 a day). Pick free sources first. Example, a game on top of Next Trains: {\"name\": "
@@ -875,7 +877,8 @@ class JohnTools:
         return json.dumps({"stop": found["stop"], "to": found["to"], "buses": [
             {"route": bus["route"], "toward": bus["toward"], "due": journeys.clock(bus["expected"]),
              "scheduled": journeys.clock(bus["scheduled"]), "minutes_late": bus["minutes_late"],
-             "live": bus["live"]} for bus in found["buses"]]})
+             "arrives": journeys.clock(bus["arrives"]) if bus["arrives"] else "", "live": bus["live"]}
+            for bus in found["buses"]]})
 
     # The next trains for the saved trip (Datebook's, else train_from and train_to in config.yaml) or the stations
     # asked about, from NJ Transit's live board
