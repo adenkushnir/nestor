@@ -770,6 +770,7 @@ function showClock() {
 
   drawBig();
   tickCards();
+  drawOffice();
 
   // The cards haven't been drawn yet
   if (!clock) {
@@ -1181,7 +1182,8 @@ function screenDetail() {
 
 // Tell Nestor what the wall shows (when it changes, and every minute), so John can see it
 function reportScreen() {
-  const name = Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
+  const name = officeShowing() ? "office" : Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) ||
+    big.open || "";
   const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
     cards: cardStack.slice().reverse().map((item) => item.card.name),
     card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null};
@@ -1276,8 +1278,9 @@ async function stopJohn() {
   }
 }
 
-// Taps on the wall: any tap stops John while he's busy; otherwise Stop and Snooze, the bigger screens' cards and Close,
-// and a touch on the night clock shows the full wall for 30 seconds
+// Taps on the wall: any tap stops John while he's busy; otherwise John's office (its own taps while it shows, and a tap
+// on the hare opens it), Stop and Snooze, the bigger screens' cards and Close, and a touch on the night clock shows the
+// full wall for 30 seconds
 function onTap(event) {
   const button = event.target.closest("[data-ring]");
   const close = event.target.closest("[data-big]");
@@ -1301,13 +1304,15 @@ function onTap(event) {
     return;
   }
 
-  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
-  // button, Close, a ⇄, a card that opens its screen, or the night clock
+  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise the office's
+  // own taps, a ring button, Close, a ⇄, a card that opens its screen, the hare (his office), or the night clock
   if (isOff()) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
   } else if (wall.john !== "idle") {
     stopJohn();
+  } else if (officeShowing()) {
+    officeTap(event);
   } else if (button) {
     ringButton(button.dataset.ring);
   } else if (close) {
@@ -1342,6 +1347,8 @@ function onTap(event) {
     renderBig();
   } else if (open && !big.open) {
     openBig(open.dataset.open);
+  } else if (!big.open && overHare(event)) {
+    openOffice();
   } else if (event.target.closest("#night")) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawNight();
@@ -1382,9 +1389,13 @@ function followLive() {
     } else if (request && request.id !== bigSeen) {
       bigSeen = request.id;
 
-      // Close, open John's journey with what it brought, or open the screen asked for
+      // Close (John's office too), open his office, open John's journey with what it brought, or open the screen
+      // asked for
       if (request.view === "close") {
         closeBig();
+        closeOffice();
+      } else if (request.view === "office") {
+        openOffice();
       } else if (request.view === "journey" && request.data && data) {
         data.big.journey = request.data;
         openBig("journey");

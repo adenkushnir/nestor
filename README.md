@@ -438,6 +438,16 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   change. He knows what's on the wall, what he changed glows aqua for a moment, and he opens a screen by himself
   when it helps an answer. Tap ⇄ in the Trains screen's title to flip it, or in the rail card's title to open it
   flipped.
+- **John's office:** tap the hare, or ask John ("show me your office"), and the wall becomes his noir office on a
+  rainy night: John at his desk in his trench coat, with a slim strip on top for the time, the weather, running
+  timers and your next plan. It shows what Claude Code is doing on the PC: a tab along the bottom for each session
+  (working, needs you, done), John typing while Claude works, and his phone ringing with his eyes flaring when Claude
+  asks you something; tap the phone or that tab and he picks up while a paper shows the question (you answer on the
+  PC). Tap the lamp to switch it off, the radio for the briefing as a bulletin, the filing cabinet for what Claude
+  finished today, John for a status report, a tab for a line about that session, and the door to leave. The office
+  steps aside for anything that rings, a bigger screen or a card John puts up, and the night clock takes over at
+  bedtime. The garden scene rests while it's open, and the lite look swaps the pictures without fading. Sessions come
+  in through `POST /office/session`; `/screen/office-test.html` has buttons that pretend to be Claude Code.
 - **Crossing things off:** "cross off the phone bill", "I handed in the lab report", "add milk to my to-do list",
   "remind me to return the book Friday" (a to-do with a day). It happens at once: crossed-off things stay struck
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.

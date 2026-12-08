@@ -79,9 +79,10 @@ const FADE_MS = 2400;  // A new weather picture fades in over this long
 const GAP = {width: 470, height: 334};  // The open gap left of the glass, where the weather falls and things move
 const GLINTS = [[372, 300], [405, 293], [440, 288], [465, 286], [242, 321], [318, 331]];
 const STARS = Array.from({length: 26}, (_, index) => [130 + (index * 137) % 330, 12 + (index * 71) % 180, index * 0.7]);
-// What the rest of the page tells the scene: the weather, the sun, John, a ring, the night clock, the lite look
+// What the rest of the page tells the scene: the weather, the sun, John, a ring, the night clock, the lite look, and
+// whether John's office covers it
 const wall = {weather: "partly", sunrise: 405, sunset: 1050, john: "idle", ringing: false, night: false,
-  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0, leftCard: false};
+  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0, leftCard: false, office: false};
 // John's edge glow: violet while he listens, talks and waits for a follow-up, amber while he thinks; bold, on all four
 // edges, steady (Aden's pick on the real screen: the aqua was hard to see)
 const GLOW_COLOURS = {listening: "190, 70, 255", thinking: "255, 190, 106", talking: "190, 70, 255",
@@ -859,8 +860,8 @@ function frame(now) {
   countFrame(now);
   drawGlow();
 
-  // The night clock covers the scene: nothing else needs drawing
-  if (wall.night) {
+  // The night clock or John's office covers the scene: nothing else needs drawing
+  if (wall.night || wall.office) {
     return;
   }
   direct(now);

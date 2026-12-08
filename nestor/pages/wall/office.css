@@ -1,0 +1,42 @@
+/* John's office: the full-screen noir scene over the wall, with its strip, tabs, paper notes and tap spots */
+.office { position: absolute; inset: 0; z-index: 16; display: none; background: #000; color: #f3efe6; }
+.office.open { display: block; }
+.opose { position: absolute; inset: 0; background-size: 800px 480px; background-repeat: no-repeat; }
+.odim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; pointer-events: none; }
+.ospot { position: absolute; }
+.ostrip { position: absolute; left: 0; right: 0; top: 0; height: 40px; padding: 0 16px; display: flex;
+  align-items: center; gap: 18px; background: rgba(0, 0, 0, 0.66); font-size: 16px; white-space: nowrap; }
+.oclock { font-size: 22px; font-weight: 600; }
+.otimer { padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(255, 214, 150, 0.6); color: #ffd696;
+  font-variant-numeric: tabular-nums; }
+.onext { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oring { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%;
+  border: 2px solid #ffd696; pointer-events: none; animation: oring 1.3s ease-out infinite; }
+.oring.late { animation-delay: 0.65s; }
+.oeye { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+  pointer-events: none; background: radial-gradient(circle, #ffe2a8, rgba(255, 170, 40, 0) 70%);
+  animation: oflare 1s infinite; }
+.lite .oring, .lite .oeye { animation: none; }
+.lite .oring.late { display: none; }
+.lite .odim { transition: none; }
+.opaper { position: absolute; top: 54px; padding: 14px 16px 12px; background: #e9e4d8; color: #1b1813;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.7); font-family: "Courier New", "DejaVu Sans Mono", monospace;
+  font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.opaper b { display: block; margin-bottom: 6px; font-family: var(--font); font-size: 20px; font-weight: 700;
+  line-height: 1.1; }
+.onote { left: 500px; width: 284px; }
+.onote div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
+.ocabinet { left: 16px; width: 240px; }
+.oline { position: absolute; left: 40px; right: 40px; bottom: 58px; text-align: center; pointer-events: none;
+  font-family: "Courier New", "DejaVu Sans Mono", monospace; font-size: 17px; line-height: 1.3;
+  text-shadow: 0 2px 6px #000, 0 0 3px #000; }
+.otabs { position: absolute; left: 12px; right: 12px; bottom: 0; display: flex; align-items: flex-end; gap: 6px; }
+.otab { height: 44px; min-width: 0; padding: 0 14px; display: flex; align-items: center; border-radius: 6px 6px 0 0;
+  background: #cfc6b0; color: #1b1813; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.otab .oproject { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.otab .ostate { flex-shrink: 0; white-space: pre; }
+.otab.needs { background: #ffd696; }
+.otab.done { background: #8d887c; }
+.otab.more { flex-shrink: 0; background: rgba(0, 0, 0, 0.66); color: #f3efe6; }
+@keyframes oring { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(1.25); opacity: 0; } }
+@keyframes oflare { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.6); } }

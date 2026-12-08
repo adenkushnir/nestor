@@ -30,7 +30,8 @@ CARD_ACTIONS = ("make", "edit", "show", "close", "keep_up", "favourite", "unfavo
 WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "train_stops", "scroll", "off", "wake",
                 "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
 WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
-                "trip": "trip", "lists": "lists", "trains": "trains", "playing": "playing", "music": "playing"}
+                "trip": "trip", "lists": "lists", "trains": "trains", "playing": "playing", "music": "playing",
+                "office": "office", "john's office": "office"}
 RAIL_NAMES = {"later today": "later", "later": "later", "trains": "trains", "men's foil": "foil", "foil": "foil",
               "fencing": "foil", "music": "music", "now playing": "music"}
 # What a rule for John is made of: its category, words and when it applies (empty fields: any time)
@@ -177,11 +178,14 @@ def tool_definitions():
         tool("show_on_wall", "Open a bigger screen on the wall display (the 7-inch screen at home): the user's week "
              "(today in full and the next 6 days), the weather (the next 12 hours in words), men's foil this week, "
              "the trip to their next plan (leave time, walk, train, station, flight), their lists (bills, "
-             "assignments, trips and packages), the trains both ways, or what's playing; close closes it. It closes "
-             "by itself after 30 seconds. Use it when asked to show something on the wall or screen.",
+             "assignments, trips and packages), the trains both ways, what's playing, or your own office (a noir "
+             "scene of you at your desk that shows what Claude Code is doing on the PC); close closes it. It closes "
+             "by itself after 30 seconds, except the office, which stays until its door is tapped or it's closed. Use "
+             "it when asked to show something on the wall or screen.",
              {"view": {"type": "string", "enum": list(wall_live.WALL_VIEWS)}}),
         tool("wall_control", "Work the wall display like a finger would, and more (anything a tap can do): open a "
-             "screen (target: week, weather, fencing, trip, lists, trains, playing), close what's open, flip_trains "
+             "screen (target: week, weather, fencing, trip, lists, trains, playing, office), close what's open, "
+             "flip_trains "
              "(the Trains screen to the way back, or back again), trains_from (target: a station; the Trains screen "
              "for it), list (target: bills, assignments, trips, packages, or all), week (target: next or this), "
              "train_stops (target: a train's time like 4:40), scroll (target: up or down), off (the screen goes dark "

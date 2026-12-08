@@ -11,6 +11,7 @@ from flask import redirect
 from flask import request
 from flask import send_from_directory
 from nestor import datebook
+from nestor import office
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
@@ -431,6 +432,44 @@ def create_app(announcer, settings):
         except ValueError as problem:
             return jsonify(error=str(problem)), 400
         return error or jsonify(shown=shown["name"])
+
+    # What a Claude Code session is doing, from its hook on the PC (or the office's test page): {"session": "...",
+    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "..."}; answers the office's state
+    @app.post("/office/session")
+    def office_session():
+        body, error = read_body()
+
+        # A body that can't be read gets its error back
+        if error:
+            return error
+
+        # An unknown state or a missing session id is explained
+        try:
+            return jsonify(office.set_session(body.get("session"), body.get("project"), str(body.get("state") or ""),
+                                              body.get("question")))
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+
+    # The office's test page: {"do": "open"} or "close" (the office on the wall), "pose" with {"pose": "feet"} (forces
+    # John's pose; "" lets the office choose again) or "clear" (empties the office); answers the office's state
+    @app.post("/office/test")
+    def office_test():
+        body, error = read_body()
+        action = body.get("do") if not error else ""
+
+        # Each thing the page can ask for; anything else is refused
+        try:
+            if action in ("open", "close"):
+                wall_live.show("office" if action == "open" else "close")
+            elif action == "pose":
+                office.force_pose(str(body.get("pose") or ""))
+            elif action == "clear":
+                office.clear()
+            else:
+                return error or (jsonify(error="do must be open, close, pose or clear"), 400)
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+        return jsonify(office.office_state())
 
     # A picture downloaded for a card (only this machine, the wall, and paired devices)
     @app.get("/wall/card-image/<path:file_name>")
