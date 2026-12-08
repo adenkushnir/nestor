@@ -1,5 +1,6 @@
 /* John's office: the full-screen noir scene over the wall, with its strip, tabs, paper notes and tap spots, the rain
-   on its window, a passing car's lights, the lamp's flicker and the record that spins while music plays */
+   on its window, a passing car's lights, the lamp's flicker, the record that spins while music plays, and the patches
+   that move John and the ceiling fan (sheets of frames stepping behind a small window) */
 .office { position: absolute; inset: 0; z-index: 16; display: none; background: #000; color: #f3efe6; }
 .office.open { display: block; }
 .opose { position: absolute; inset: 0; background-size: 800px 480px; background-repeat: no-repeat; }
@@ -31,7 +32,13 @@
   font-size: 17px; font-style: normal; text-shadow: 0 1px 3px #000; animation: otune 3.2s steps(32) infinite; }
 .otune.second { left: 626px; animation-delay: -1.1s; }
 .otune.third { left: 650px; animation-delay: -2.2s; }
-.lite .orain, .lite .osweep, .lite .oflick, .lite .otune { display: none; }
+.osheet { position: absolute; overflow: hidden; display: none; opacity: 0; pointer-events: none;
+  transition: opacity 0.4s; }
+.osheet.on { display: block; }
+.osheet.ofan { opacity: 1; }
+.osheet div { will-change: transform; animation: osheetdown 8s steps(8) infinite; }
+.osheet img { display: block; max-width: none; will-change: transform; animation: osheetacross 1s steps(12) infinite; }
+.lite .orain, .lite .osweep, .lite .oflick, .lite .otune, .lite .osheet { display: none; }
 .lite .odisc { animation: none; }
 .odim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; pointer-events: none; }
 .ospot { position: absolute; }
@@ -75,6 +82,8 @@
   100% { transform: translateX(900px) skewX(-14deg); opacity: 0; } }
 @keyframes oflick { 0%, 96%, 97.2%, 98.4%, 100% { opacity: 0; } 96.6% { opacity: 1; } 97.8% { opacity: 0.7; } }
 @keyframes ospin { to { transform: rotate(360deg); } }
+@keyframes osheetacross { to { transform: translateX(var(--oacross)); } }
+@keyframes osheetdown { to { transform: translateY(var(--odown)); } }
 @keyframes otune { 0% { transform: translate(0, 0) rotate(-8deg); opacity: 0; } 15% { opacity: 0.9; }
   100% { transform: translate(-14px, -44px) rotate(10deg); opacity: 0; } }
 @keyframes oring { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(1.25); opacity: 0; } }

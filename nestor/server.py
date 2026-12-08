@@ -132,6 +132,7 @@ def create_app(announcer, settings):
     secrets = load_secrets()
     has_rail = secrets.get("NJT_USERNAME") and secrets.get("NJT_PASSWORD")
     wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
+    announcer.listeners.append(wall_live.poke)  # the wall's live feed hears at once when words start or stop playing
 
     # Serve generated audio (speech and chime) to the speaker
     @app.get("/media/<path:file_name>")

@@ -81,6 +81,8 @@ class Announcer:
         self.jobs = queue.Queue()
         self.playing = False  # True while a batch is being played
         self.speaking = False  # True while a batch with words in it (not just John's tones) is being played
+        self.words_playing = False  # True from the moment words are sent to the speaker until their batch ends
+        self.listeners = []  # Called (with nothing) when words start or stop playing: the wall moves John's mouth
         threading.Thread(target=self.run, name="announcer", daemon=True).start()
         threading.Thread(target=self.release_held, name="quiet-hours", daemon=True).start()
 
@@ -107,6 +109,16 @@ class Announcer:
     # True while something is playing or waiting to play (John doesn't listen then, so he doesn't hear the speaker)
     def busy(self):
         return self.playing or not self.jobs.empty()
+
+    # Note that words started or stopped playing on the speaker, and tell whoever listens
+    def set_words_playing(self, playing):
+        # Only a change is passed on
+        if playing != self.words_playing:
+            self.words_playing = playing
+
+            # Each listener hears about it
+            for listener in self.listeners:
+                listener()
 
     # Cut short whatever is playing and drop what's waiting to play (used when John is called over a ringing alarm)
     def interrupt(self):
@@ -243,12 +255,14 @@ class Announcer:
                                                         expected_seconds=item["seconds"])
                 else:
                     log.info("Speaking: %s", item["text"])
+                    self.set_words_playing(True)
                     result = self.speaker.play_and_wait(self.media_url(item["speech"]), "audio/mpeg")
 
                 # Once John cuts in, the rest of the batch is skipped
                 if result == "interrupted":
                     break
         finally:
+            self.set_words_playing(False)
             self.speaker.restore(saved, restore_volume=volume is not None)
             spotify.undo_duck()
 

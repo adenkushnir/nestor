@@ -4,6 +4,8 @@
 // filing cabinet, the phone, the record player (plays or pauses Spotify), John, a tab, and the door (which leaves).
 // John answers taps out loud on the speaker (Nestor picks his line); nothing he says is written on the screen. Rain
 // runs down the window, a car's lights pass now and then, the lamp flickers, and a record spins while music plays.
+// John himself moves: his mouth, ears and eyes while words play on the speaker, his hands while he types; and the
+// ceiling fan turns. Those are patches cut from short video clips, laid over the still pictures.
 // It opens with a tap on the hare or by asking John, steps aside for anything that rings and for the bigger screens,
 // and gives way to the night clock; cards John puts up while it's open show over it.
 const OFFICE_POSES = ["sit", "typing", "phone", "feet", "rain", "file", "dozing", "lampoff"];
@@ -11,6 +13,12 @@ const OFFICE_FADE_MS = 900;  // One pose fades into the next over this long
 const OFFICE_NOTE_MS = 15000;  // Claude's question, and the cabinet's list, stay up this long
 const OFFICE_MUSIC_MS = 8000;  // A tap on the record player is believed this long, until Nestor's next look at Spotify
 const OFFICE_TABS = 3;  // More sessions than this share a "+2 more" tab
+const OFFICE_CLIP_FADE_MS = 400;  // John's moving patch fades in and out over this long
+const OFFICE_SHEET_ACROSS = 12;  // A sheet of frames has this many across, and shows this many a second
+// John's moving patches: for each, the sheet's rows of frames (a row a second) and its box on the screen (left, top,
+// width, height). "talk" plays over the "sit" picture, "typing" over the "typing" one.
+const OFFICE_CLIPS = {talk: {rows: 8, box: [284, 88, 228, 240]}, typing: {rows: 6, box: [284, 88, 228, 240]}};
+const OFFICE_FAN = {rows: 8, box: [290, 16, 220, 50]};  // The ceiling fan's patch, the same in every pose
 // Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
 const OFFICE_SPOTS = {lamp: [240, 205, 72, 80], radio: [96, 150, 88, 80], cabinet: [76, 266, 96, 96],
@@ -41,7 +49,7 @@ const OFFICE_GLASS = {sit: OFFICE_SIT_GLASS, file: OFFICE_SIT_GLASS, lampoff: OF
 const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138, 30, 5.5, 2.2], [148, 70, 6, 0.4],
   [186, 66, 4.5, 2.8], [204, 84, 7, 4.6], [226, 62, 5.5, 1.6], [244, 90, 6.5, 3.9]];
 const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
-  music: "", musicUntil: 0, rainTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
+  music: "", musicUntil: 0, rainTimer: 0, clip: "", clipTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -145,6 +153,58 @@ function officeRain(pose, atOnce) {
   }, atOnce ? 0 : OFFICE_FADE_MS);
 }
 
+// The moving patch John should have now: his hands while he types, his mouth while words play on the speaker and he
+// sits at his desk; "" for none (other poses, the lamp off, the lite look)
+function officeClipNow(pose) {
+  // The first that applies
+  if (wall.lite) {
+    return "";
+  } else if (pose === "typing") {
+    return "typing";
+  } else if (pose === "sit" && live.speaking) {
+    return "talk";
+  }
+  return "";
+}
+
+// Play one of John's moving patches ("" for none): whatever plays fades out, then the new one starts from its first
+// frame (which matches the still picture) and fades in, after the wait a pose's cross-fade needs
+function showOfficeClip(name, wait) {
+  // Already playing it
+  if (name === office.clip) {
+    return;
+  }
+  office.clip = name;
+  clearTimeout(office.clipTimer);
+
+  // Every patch fades out first
+  for (const each of Object.keys(OFFICE_CLIPS)) {
+    document.getElementById(`officeClip-${each}`).style.opacity = "0";
+  }
+  office.clipTimer = setTimeout(() => {
+    // The faded ones stop; the wanted one starts and fades in
+    for (const each of Object.keys(OFFICE_CLIPS)) {
+      const patch = document.getElementById(`officeClip-${each}`);
+      patch.classList.toggle("on", each === name);
+
+      // Only the wanted one shows
+      if (each === name) {
+        void patch.offsetWidth;  // so the fade starts from clear
+        patch.style.opacity = "1";
+      }
+    }
+  }, Math.max(wait, OFFICE_CLIP_FADE_MS));
+}
+
+// A moving patch's layers: a small window on the screen with a sheet of frames stepping behind it, across a row every
+// second and down a row after each (the styles do the stepping); extra is its other classes
+function officeSheet(id, extra, picture, {rows, box: [left, top, width, height]}) {
+  return `<div class="osheet${extra}" id="${id}" style="left:${left}px;top:${top}px;width:${width}px;` +
+    `height:${height}px;--oacross:-${OFFICE_SHEET_ACROSS * width}px;--odown:-${rows * height}px">` +
+    `<div style="animation-duration:${rows}s;animation-timing-function:steps(${rows})">` +
+    `<img src="screen/img/${picture}.webp" alt=""></div></div>`;
+}
+
 // A see-through tile of rain streaks for the window, as a picture the styles can repeat: thin bright lines of
 // different lengths, each whole inside the tile so it repeats without a seam
 function officeRainTile(width, height, count, longest) {
@@ -163,9 +223,10 @@ function officeRainTile(width, height, count, longest) {
   return `url('data:image/svg+xml,${encodeURIComponent(picture)}')`;  // single quotes: it goes inside style="..."
 }
 
-// Build the office's layers once: the two pictures a fade needs, the rain on the window (two layers of streaks and a
-// few drops), a passing car's lights, the lamp's flicker and its dark, the tap spots, what's drawn over the scene and
-// the strip; every pose's picture is fetched now, so the first fade to it doesn't wait
+// Build the office's layers once: the two pictures a fade needs, the turning fan, the rain on the window (two layers
+// of streaks and a few drops), John's moving patches, a passing car's lights, the lamp's flicker and its dark, the tap
+// spots, what's drawn over the scene and the strip; every pose's picture is fetched now, so the first fade to it
+// doesn't wait
 function buildOffice() {
   const drops = OFFICE_DROPS.map(([left, top, seconds, into]) => `<i class="odrop" style="left:${left}px;` +
     `top:${top}px;animation-duration:${seconds}s;animation-delay:-${into}s"></i>`).join("");
@@ -175,8 +236,11 @@ function buildOffice() {
   const spots = Object.entries(OFFICE_SPOTS).map(([name, [left, top, width, height]]) =>
     `<div class="ospot" data-office="${name}" style="left:${left}px;top:${top}px;width:${width}px;` +
     `height:${height}px"></div>`).join("");
+  const clips = Object.entries(OFFICE_CLIPS).map(([name, clip]) =>
+    officeSheet(`officeClip-${name}`, "", `office-move-${name}`, clip)).join("");
   document.getElementById("office").innerHTML = '<div class="opose" id="officeBase"></div>' +
-    `<div class="opose" id="officeTop"></div>${rain}<div class="osweep"></div>` +
+    `<div class="opose" id="officeTop"></div>${officeSheet("officeFan", " ofan on", "office-fan", OFFICE_FAN)}` +
+    `${rain}${clips}<div class="osweep"></div>` +
     '<div class="oflick" id="officeFlick"></div><div class="odim" id="officeDim"></div>' + spots +
     '<div id="officeOver"></div><div class="ostrip" id="officeStrip"></div>';
   office.pictures = OFFICE_POSES.map((pose) => {
@@ -249,9 +313,9 @@ function officeCabinet(closed) {
     `${rows || "<div>Nothing yet.</div>"}</div>`;
 }
 
-// Draw the office (every second and with each live update): John's pose, the lamp's dark, the strip, and over the
-// scene the phone's rings, the record, the papers and the tabs. The scene behind rests while it shows, and the wall's
-// cards come up over it.
+// Draw the office (every second and with each live update): John's pose and his moving patch, the lamp's dark, the
+// strip, and over the scene the phone's rings, the record, the papers and the tabs. The scene behind rests while it
+// shows, and the wall's cards come up over it.
 function drawOffice() {
   const holder = document.getElementById("office");
 
@@ -276,7 +340,9 @@ function drawOffice() {
   const info = officeData();
   const reading = officeReading(info.sessions);
   const pose = officePose();
+  const settled = pose === office.pose || !office.pose;  // no cross-fade to wait for
   showOfficePose(pose);
+  showOfficeClip(officeClipNow(pose), settled ? 0 : OFFICE_FADE_MS);
   document.getElementById("officeDim").style.opacity = office.lampOff && pose !== "lampoff" ? "0.45" : "0";
   document.getElementById("officeFlick").style.display = office.lampOff || pose === "lampoff" ? "none" : "";
   const strip = officeStrip();
