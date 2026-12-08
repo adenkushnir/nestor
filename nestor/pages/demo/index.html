@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- The laptop demo page: the wall display at its real size with the time and weather controls under it, and the
+     chat with John on the right (type, hold to talk, or turn on "Hey John") -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nestor Demo</title>
+<link rel="stylesheet" href="/demo/page/demo.css">
+</head>
+<body>
+<main class="layout">
+  <section class="left">
+    <div class="wallFrame" id="wallFrame">
+      <iframe id="wall" src="/screen" title="Nestor's wall display" scrolling="no"></iframe>
+    </div>
+    <div class="controls">
+      <div class="crow">
+        <b>Time</b>
+        <span class="readout" id="readout">--:--</span>
+        <input type="range" id="timeRange" min="0" max="1435" step="5" value="720" aria-label="Time of day">
+      </div>
+      <div class="crow">
+        <b>Jump to</b>
+        <span class="chips" id="presets"></span>
+      </div>
+      <div class="crow">
+        <b>Weather</b>
+        <span class="chips" id="weathers"></span>
+      </div>
+    </div>
+  </section>
+  <section class="chat">
+    <header class="chatHead">
+      <span class="dot" id="johnDot"></span>
+      <b>John</b>
+      <span class="johnState" id="johnState">Ready</span>
+      <button class="switch" id="handsFree" aria-pressed="false" disabled>
+        <span class="switchText" id="handsFreeText">“Hey John” loading…</span><span class="track"></span>
+      </button>
+    </header>
+    <div class="log" id="log" aria-live="polite"></div>
+    <form class="compose" id="compose">
+      <input id="say" placeholder="Type to John…" autocomplete="off">
+      <button type="button" class="btn talk" id="talk" disabled title="Or hold the space bar">🎤 Hold to talk</button>
+      <button class="btn send" type="submit">Send</button>
+    </form>
+  </section>
+</main>
+<script src="/demo/page/demo.js"></script>
+</body>
+</html>

@@ -31,8 +31,19 @@ def main():
     elif args.mic_test:
         mic_test(load_config())
         return
-    service = Service(load_config(), watchers=True)
+    settings = load_config()
+
+    # The laptop demo starts its own clock and made-up sources before anything else runs
+    if settings.get("demo"):
+        from nestor.demo import setup
+        setup.start_clock()
+        setup.use_fakes(settings)
+    service = Service(settings, watchers=True)
     print("Nestor is running. Press Ctrl+C to stop.")
+
+    # The demo page's address
+    if settings.get("demo"):
+        print(f"Open the demo page: http://localhost:{int(settings.get('port', 8765))}/demo")
 
     # Keep the main thread alive until Ctrl+C
     try:

@@ -130,7 +130,14 @@ def create_app(announcer, settings):
     connector_tools = []  # The connector's copy of John's tools, made on first use
     secrets = load_secrets()
     has_rail = secrets.get("NJT_USERNAME") and secrets.get("NJT_PASSWORD")
-    wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
+
+    # The demo's made-up trains need no account
+    if settings.get("demo"):
+        from nestor.demo.routes import routes
+        app.register_blueprint(routes)
+        wall = Wall(settings, RailData())
+    else:
+        wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
 
     # Serve generated audio (speech and chime) to the speaker
     @app.get("/media/<path:file_name>")
