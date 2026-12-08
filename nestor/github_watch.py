@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from nestor import health
 from nestor.config import DATA_DIR
 from nestor.spoken import spoken_name
 from nestor.storage import read_json
@@ -51,6 +52,7 @@ class GitHubWatcher:
         self.token = gh_token()
         self.login = None
         self.state = read_state()
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="github", daemon=True).start()
 
     # Call the GitHub API and return the decoded JSON
@@ -69,12 +71,14 @@ class GitHubWatcher:
             return
 
         # Runs for the life of the program; a failed check (e.g. no internet) is retried next time
-        while True:
+        while not self.stopped:
             # Report problems but keep watching
             try:
                 self.check_all()
+                health.worked("github")
             except Exception as error:
                 log.warning("GitHub check failed: %s", error)
+                health.failed("github", error)
             time.sleep(self.poll_seconds)
 
     # One full check of all your repos

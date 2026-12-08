@@ -59,10 +59,10 @@ def code_at(moment, now):
     return CODES[state.weather]
 
 # The demo's weather in the shape of nestor.weather.forecast; any other place gets its real weather
-def forecast(setting, temperature_unit="fahrenheit", days_ahead=0):
+def forecast(setting, temperature_unit="fahrenheit", days_ahead=0, now=None):
     # A weather card for another city
     if not is_home(setting):
-        return real_forecast(setting, temperature_unit, days_ahead)
+        return real_forecast(setting, temperature_unit, days_ahead, now)
     now = datetime.datetime.now()
     day = (now + datetime.timedelta(days=days_ahead)).date()
     wet = state.weather in WET
@@ -81,10 +81,10 @@ def forecast(setting, temperature_unit="fahrenheit", days_ahead=0):
             "sunrise": SUNRISE, "sunset": SUNSET}
 
 # The demo's weather hour by hour, in the shape of nestor.weather.hourly; any other place gets its real weather
-def hourly(setting, temperature_unit="fahrenheit"):
+def hourly(setting, temperature_unit="fahrenheit", now=None):
     # Another city's hours
     if not is_home(setting):
-        return real_hourly(setting, temperature_unit)
+        return real_hourly(setting, temperature_unit, now)
     now = datetime.datetime.now()
     this_hour = now.replace(minute=0, second=0, microsecond=0)
     hours = []

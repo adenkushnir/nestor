@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from nestor import health
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
 from nestor.storage import write_json
@@ -114,6 +115,7 @@ class Spotify:
         self.duck_depth = 0  # How many things (John, announcements) want the music down right now
         self.ducked = None  # How the music was turned down, to undo it: ("volume", device id, volume) or ("paused", id)
         self.wake = threading.Event()  # Set to check what's playing straight away
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.keep_checking, name="spotify", daemon=True).start()
         music = self
         log.info("Spotify is %s", "signed in" if self.signed_in() else
@@ -220,16 +222,19 @@ class Spotify:
     # Check what's playing every few seconds (more often while music plays), for the wall screen and John
     def keep_checking(self):
         # Runs for the life of the program
-        while True:
+        while not self.stopped:
             # A failed check is logged quietly and tried again later
             try:
                 # Only once signed in
                 if self.signed_in():
                     self.refresh_now()
+                    health.worked("music")
             except SpotifyError as error:
                 log.debug("Couldn't check Spotify: %s", error)
+                health.failed("music", error)
             except Exception as error:
                 log.warning("Spotify check failed: %s", error)
+                health.failed("music", error)
             self.wake.wait(PLAYING_POLL_SECONDS if self.now["playing"] else IDLE_POLL_SECONDS)
             self.wake.clear()
 

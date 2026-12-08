@@ -24,9 +24,8 @@ def use_fakes(settings):
     weather.hourly = fakes.hourly
     weather.find_location = fakes.find_location
     trains.RailData = fakes.FakeRail
-    # The wall never keeps an old answer (a keep time below zero, as the demo clock can also jump back): a picked
-    # weather shows at its next look, and so does the board after the clock jumps
-    wall.WEATHER_MINUTES = NEVER_KEEP_MINUTES
+    # The wall never keeps an old board (a keep time below zero, as the demo clock can also jump back), so it shows
+    # at its next look after the clock jumps; the made-up weather is never kept, so a picked one shows at once
     wall.TRAIN_MINUTES = NEVER_KEEP_MINUTES
     spotify.music = fakes.FakeMusic()
 

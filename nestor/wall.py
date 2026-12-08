@@ -1,6 +1,7 @@
 # What the wall screen shows, gathered in one place for its page: the weather and sun times, the next event and the
 # rest of today from Datebook, the list counts, the train board for the saved trip, what's playing and the men's foil
-# schedule. Slow sources (the weather, NJ Transit) are kept for a few minutes, so the page can ask often.
+# schedule. Slow sources are kept for a few minutes, so the page can ask often (NJ Transit here, the weather by the
+# weather client itself).
 import datetime
 import logging
 import threading
@@ -12,7 +13,6 @@ from nestor import trains
 from nestor import wall_cards
 from nestor import wall_live
 from nestor import weather
-WEATHER_MINUTES = 10  # How long a weather answer is used before asking Open-Meteo again
 TRAIN_MINUTES = 2  # How long a departure board is used before asking NJ Transit again
 JUST_LEFT_MINUTES = 30  # The train that just left shows this long
 TRAIN_ROWS = 3  # Trains still to come on the board (after the one that just left)
@@ -515,16 +515,13 @@ def foil_stages(stage):
     return [{"name": name, "state": "done" if index < current else "now" if index == current else "next"}
             for index, name in enumerate(FOIL_STAGES)]
 
-# Keeps the wall's slow sources (weather and trains) and puts together everything the screen shows
+# Keeps the wall's trains and puts together everything the screen shows
 class Wall:
     # Keep the settings and the NJ Transit account (None without one)
     def __init__(self, settings, rail):
         self.settings = settings
         self.rail = rail
         self.lock = threading.Lock()
-        self.weather = None
-        self.hours = []
-        self.weather_at = None
         self.board = []
         self.board_at = None
         self.board_trip = None
@@ -561,25 +558,21 @@ class Wall:
             self.other[screen_trip[0]] = (now, kept)
         return screen_trip, names, kept, bool(view["flipped"] and not view["station"])
 
-    # Today's weather, asked for again every few minutes (the last answer is kept if Open-Meteo doesn't answer)
+    # Today's weather and its hours from the weather client, which keeps them for a few minutes and falls back on the
+    # last good ones (marked as old) when new ones can't be had; returns (forecast, hours, why there's no weather)
     def current_weather(self, now):
         location = str(self.settings.get("home_location") or "").strip()
 
-        # Without a home location there's no weather; otherwise use the kept answer while it's fresh
+        # Without a home location there's no weather, and nothing wrong
         if not location:
-            return None
-        elif self.weather_at and now - self.weather_at < datetime.timedelta(minutes=WEATHER_MINUTES):
-            return self.weather
+            return None, [], None
 
-        # A failed check keeps the last weather
+        # No weather at all comes with its reason, for the wall to say so
         try:
             unit = self.settings.get("temperature_unit", "fahrenheit")
-            self.weather = weather.forecast(location, unit)
-            self.hours = weather.hourly(location, unit)
+            return weather.forecast(location, unit, now=now), weather.hourly(location, unit, now), None
         except Exception as error:
-            log.warning("The wall's weather didn't update: %s", error)
-        self.weather_at = now
-        return self.weather
+            return None, [], weather.problem_text(error)
 
     # The live board for the trip's first station, asked for again every few minutes; notices the train that left
     def current_board(self, trip, now):
@@ -615,7 +608,7 @@ class Wall:
 
         # One page asking at a time, so slow sources are only fetched once
         with self.lock:
-            forecast = self.current_weather(now)
+            forecast, hours, weather_problem = self.current_weather(now)
             snapshot = readable(datebook.read_state(now), self.settings.get("class_names"))
             trip_names = snapshot.get("trip") or {}
             trip = (trip_names.get("from") or self.settings.get("train_from", ""),
@@ -624,7 +617,6 @@ class Wall:
             screen_trip, screen_names, screen_board, flipped = self.screen_trains(trip, trip_names, board, now) if (
                 self.rail and trip[0] and trip[1]) else (trip, trip_names, board, False)
             left = self.left
-            hours = self.hours
         rows = train_rows(board, trip[1], left, now) if trip[1] else []
         event = next_event(snapshot.get("events") or [], now)
         picked = {(item.get("train") or {}).get("departs") for item in snapshot.get("events") or []} - {None}
@@ -635,7 +627,9 @@ class Wall:
             "weather": forecast and {"temp": forecast["now"], "unit": forecast["unit"],
                                      "words": forecast["conditions"].capitalize(),
                                      "scene": scene_for(forecast.get("code")), "rain_from": wet_later(forecast),
-                                     "sunrise": forecast["sunrise"], "sunset": forecast["sunset"]},
+                                     "sunrise": forecast["sunrise"], "sunset": forecast["sunset"],
+                                     "as_of": forecast.get("as_of")},
+            "weather_problem": weather_problem,
             "datebook": snapshot["connected"],
             "next": next_card(event, now, rows) if event else None,
             "later": later_today(snapshot, now, event, nestor_reminders),
@@ -646,7 +640,7 @@ class Wall:
             "music": music if music and music.get("playing") else None,
             "foil": foil_rows(snapshot.get("fencing"), now),
             "big": {"week": week_screen(snapshot, now, nestor_reminders),
-                    "weather": weather_screen(hours, forecast, now),
+                    "weather": weather_screen(hours, forecast, now, weather_problem),
                     "fencing": foil_screen(snapshot.get("fencing"), now),
                     "trip": trip_screen(event, board, now),
                     "lists": lists_screen(snapshot.get("lists"), now, snapshot),
@@ -703,13 +697,19 @@ def wet_kind(hours):
     return "Rain"
 
 # The weather screen in words: a big line about rain (or none), a line under it, and the parts of the day in the next
-# 12 hours, each with its temperatures, words and rain chance
-def weather_screen(hours, forecast, now):
+# 12 hours, each with its temperatures, words and rain chance. "note" is the warning before the line under: that the
+# forecast is an old one (as of when), or that none could be loaded (problem: why).
+def weather_screen(hours, forecast, now, problem=None):
     coming = [hour for hour in hours if datetime.datetime.fromisoformat(hour["time"]) >= now.replace(
         minute=0, second=0, microsecond=0)][:WEATHER_HOURS]
+    old = bool(forecast and forecast.get("stale"))
+    note = f"Last forecast, from {forecast['as_of']}." if old else ""
 
-    # Without the hours there's nothing to say
-    if not coming:
+    # Without the hours there's nothing to say, unless the weather couldn't be loaded
+    if not coming and problem:
+        return {"banner": "No forecast right now", "note": "Weather couldn't load.",
+                "under": "Nestor keeps trying every few minutes.", "parts": []}
+    elif not coming:
         return None
     wet = [hour for hour in coming if hour["rain"] >= WET]
     peak = max(coming, key=lambda hour: hour["rain"])
@@ -728,7 +728,7 @@ def weather_screen(hours, forecast, now):
     else:
         banner = f"No rain in the next {WEATHER_HOURS} hours"
         known = forecast and forecast.get("now") is not None
-        under = f"{forecast['now']}° and {forecast['conditions']} now." if known else ""
+        under = f"{forecast['now']}° and {forecast['conditions']} {'then' if old else 'now'}." if known else ""
     parts = []
 
     # The parts of the day the next 12 hours cover, in order (at most 3)
@@ -739,7 +739,7 @@ def weather_screen(hours, forecast, now):
         if part:
             parts.append(day_part(name, part, last))
     parts.sort(key=lambda part: part["order"])
-    return {"banner": banner, "under": under,
+    return {"banner": banner, "note": note, "under": under,
             "parts": [{key: value for key, value in part.items() if key != "order"} for part in parts[:3]]}
 
 # One part of the day on the weather screen: its name, hours, temperatures, words and highest rain chance

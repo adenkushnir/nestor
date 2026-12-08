@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.request
 import zipfile
+from nestor import health
 from nestor.config import DATA_DIR
 TIMETABLE_URL = "https://rutgers.tripshot.com/v1/gtfs.zip"
 LIVE_URL = "https://rutgers.tripshot.com/v1/gtfs/realtime/tripUpdate"
@@ -36,9 +37,12 @@ def download(url):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Nestor"}),
                                     timeout=TIMEOUT_SECONDS) as reply:
-            return reply.read()
+            data = reply.read()
+        health.worked("buses")
+        return data
     except OSError as error:
         log.warning("Campus bus download failed: %s", error)
+        health.failed("buses", error)
         return None
 
 # A GTFS file's rows as dicts
