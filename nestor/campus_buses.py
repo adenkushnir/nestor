@@ -482,8 +482,20 @@ def find_stop(buses, words):
             best, best_score = stop, score
     return best
 
+# When a run leaving a stop (place i among the run's stops) gets to a stop further on: the live time there when there
+# is one, else the timetable's moved by how late the bus is running; None when the run doesn't call there
+def arrival_at(found, trip, i, end, midnight, offset, late):
+    # Each stop after this one
+    for j in range(i + 1, len(trip["stops"])):
+        # The first call at the end stop is the one
+        if trip["stops"][j] == end["id"]:
+            scheduled = midnight + datetime.timedelta(seconds=trip["arrives"][j] + offset)
+            return predicted(found, trip["id"], end["id"], scheduled) or scheduled + late
+    return None
+
 # The next buses leaving a stop (what was said), on a route when one is named and toward a stop when one is given,
-# with their live state: route, where it's headed, scheduled and expected times, minutes late, and whether that's live
+# with their live state: route, where it's headed, scheduled and expected times, minutes late, whether that's live,
+# and when it gets to the stop it's wanted toward ("arrives"; None when no stop was given)
 def next_buses(from_words, route_words="", to_words="", now=None, count=3):
     now = now or datetime.datetime.now()
     buses = timetable()
@@ -526,11 +538,13 @@ def next_buses(from_words, route_words="", to_words="", now=None, count=3):
                         continue
                     at = predicted(found, trip["id"], stop_id, scheduled)
                     expected = at or scheduled
+                    arrives = arrival_at(found, trip, i, end, midnight, offset, expected - scheduled) if end else None
 
                     # Only buses that haven't left
                     if expected >= now - datetime.timedelta(minutes=1):
                         leaving.append({"route": route.get("short", ""), "toward": trip["headsign"],
-                                        "scheduled": scheduled, "expected": expected, "live": at is not None,
+                                        "scheduled": scheduled, "expected": expected, "arrives": arrives,
+                                        "live": at is not None,
                                         "minutes_late": minutes_late(at, scheduled) if at else 0})
     leaving.sort(key=lambda bus: bus["expected"])
     return {"stop": stop["name"], "to": end["name"] if end else "", "buses": leaving[:count]}
