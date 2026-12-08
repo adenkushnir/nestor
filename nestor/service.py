@@ -12,6 +12,7 @@ from nestor.github_watch import GitHubWatcher
 from nestor.govee import GoveeLights
 from nestor.reminders import ReminderScheduler
 from nestor.timers import TimerScheduler
+from nestor.wall_cards import CardScheduler
 from nestor.server import create_app
 from nestor.speaker import Speaker
 from nestor.spotify import Spotify
@@ -58,6 +59,7 @@ class Service:
             ReminderScheduler(self.announcer, settings)
             EventAlerts(self.announcer, settings)
             TimerScheduler(self.announcer, settings)
+            CardScheduler(self.announcer, settings)
 
         # Govee lights, if any answer on the Wi-Fi (their port can only be used by one program at a time)
         if watchers and settings.get("govee", True):

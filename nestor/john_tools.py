@@ -17,6 +17,7 @@ from nestor import routines
 from nestor import spotify
 from nestor import timers
 from nestor import trains
+from nestor import wall_cards
 from nestor import wall_live
 from nestor.announcer import read_history
 from nestor.briefing import build_briefing
@@ -25,6 +26,14 @@ from nestor.spoken import spoken_clock
 from nestor.spoken import spoken_moment
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
 TEXT = {"type": "string"}
+CARD_ACTIONS = ("make", "edit", "show", "close", "keep_up", "favourite", "unfavourite", "rename", "delete",
+                "schedule", "unschedule", "list", "read", "cant_make")
+WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "train_stops", "scroll", "off", "wake",
+                "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
+WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
+                "trip": "trip", "lists": "lists", "trains": "trains", "playing": "playing", "music": "playing"}
+RAIL_NAMES = {"later today": "later", "later": "later", "trains": "trains", "men's foil": "foil", "foil": "foil",
+              "fencing": "foil", "music": "music", "now playing": "music"}
 # What a rule for John is made of: its category, words and when it applies (empty fields: any time)
 RULE_FIELDS = {"category": {"type": "string", "enum": list(john_rules.CATEGORIES)},
                "text": {"type": "string", "description": "The rule in plain words, like 'Never call me chief'"},
@@ -40,10 +49,12 @@ WEB_SEARCH = {"type": "web_search_20260209", "name": "web_search", "max_uses": 8
 log = logging.getLogger(__name__)
 
 # A tool definition for Claude: every listed property is required, and tools with several inputs get a strict schema
-# (Claude allows at most 20 strict tools, and a tool with one input or none has little to check)
-def tool(name, description, properties=None):
+# unless strict says otherwise (Claude allows at most 20 strict tools, their schemas together must stay small enough,
+# and a tool with one input or none has little to check)
+def tool(name, description, properties=None, strict=None):
     properties = properties or {}
-    return {"name": name, "description": description, "strict": len(properties) > 1,
+    strict = len(properties) > 1 if strict is None else strict
+    return {"name": name, "description": description, "strict": strict,
             "input_schema": {"type": "object", "properties": properties, "required": list(properties),
                              "additionalProperties": False}}
 
@@ -54,15 +65,20 @@ def tool_definitions():
              "places, leave-by times and what to bring), plans waiting to be added to the calendar, bills, "
              "assignments, packages, trips, notes, their Datebook reminders and train trip. Also says whether their "
              "phone is home and whether the copy is old."),
-        tool("datebook_action", "Ask Datebook on the user's phone to do something. new_plan sends words to Datebook (a "
-             "plan, a reminder or a note, e.g. 'dinner with Sam Friday at 7'); Datebook reads it and shows its usual "
-             "prompt on the phone for the user to confirm. add shows the Add to calendar prompt for a waiting plan, "
-             "ignore ignores a waiting plan, done marks a bill, assignment or reminder done (use ids from "
-             "datebook_overview). The phone acts within seconds when it's home, otherwise when it gets home (up to 10 "
-             "minutes later).",
-             {"action": {"type": "string", "enum": ["new_plan", "add", "ignore", "done"]},
-              "id": {"type": "string", "description": "The item's id for add, ignore and done; empty for new_plan"},
-              "text": {"type": "string", "description": "The plan's words for new_plan; empty otherwise"}}),
+        tool("datebook_action", "Do something in Datebook. done crosses a bill, assignment, package, reminder or "
+             "to-do off at once (struck through on the wall today, gone tomorrow), undone brings one back, todo adds "
+             "a to-do to the user's to-do list (text, with day when one is said): all three take effect straight "
+             "away, and the phone catches up when it's home. new_plan sends words to Datebook (a plan, a reminder "
+             "or a note, e.g. 'dinner with Sam Friday at 7'), which shows its usual prompt on the phone to confirm; "
+             "add shows the Add to calendar prompt for a waiting plan; ignore ignores a waiting plan. Use ids from "
+             "datebook_overview.",
+             {"action": {"type": "string", "enum": ["new_plan", "add", "ignore", "done", "undone", "todo"]},
+              "id": {"type": "string", "description": "The item's id for add, ignore, done and undone; empty "
+                                                       "otherwise"},
+              "text": {"type": "string", "description": "The plan's words for new_plan, the to-do for todo; empty "
+                                                         "otherwise"},
+              "day": {"type": "string", "description": "For todo: its day, YYYY-MM-DD, when one is said; empty "
+                                                        "otherwise"}}),
         tool("add_reminder", "Add a Nestor reminder, spoken at home on the speaker 15 minutes ahead and at its time.",
              {"text": {"type": "string", "description": "What to remind about, e.g. 'take the pizza out'"},
               "at": {"type": "string", "description": "Local date and time, like 2026-11-18T09:30"}}),
@@ -165,6 +181,65 @@ def tool_definitions():
              "assignments, trips and packages), the trains both ways, or what's playing; close closes it. It closes "
              "by itself after 30 seconds. Use it when asked to show something on the wall or screen.",
              {"view": {"type": "string", "enum": list(wall_live.WALL_VIEWS)}}),
+        tool("wall_control", "Work the wall display like a finger would, and more (anything a tap can do): open a "
+             "screen (target: week, weather, fencing, trip, lists, trains, playing), close what's open, flip_trains "
+             "(the Trains screen to the way back, or back again), trains_from (target: a station; the Trains screen "
+             "for it), list (target: bills, assignments, trips, packages, or all), week (target: next or this), "
+             "train_stops (target: a train's time like 4:40), scroll (target: up or down), off (the screen goes dark "
+             "for minutes, 60 if not said), wake (lights it up again, and shows the wall over the night clock), dim "
+             "(for minutes), bright (back to normal), hide (target: later today, trains, men's foil or music; hidden "
+             "until midnight), unhide, keep_on (no night clock until minutes from now, or midnight), undo (puts back "
+             "your last wall action), whats_on (what's on the wall now). Use it unasked when the wall clearly helps "
+             "an answer, e.g. open the Trains screen (flipped for the way back) when asked about trains; it glows "
+             "where it changed, so just say one short line about it.",
+             {"action": {"type": "string", "enum": list(WALL_ACTIONS)},
+              "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
+              "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}},
+             strict=False),  # not strict: its long list of actions would make Claude's tool grammar too big
+        tool("cards", "Cards on the wall, built only from the wall's generic pieces. make (spec: the card as JSON; "
+             "value \"new\" for a second with the same name) or edit (name + spec) a card; show, close, keep_up, "
+             "favourite, unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
+             "\"days\": \"weekdays\"} or {\"plan\": \"flight\", \"before_minutes\": 180}), unschedule; list "
+             "(every card, and ideas); read (a card's latest values, to answer about it without looking up "
+             "again); cant_make (value: what's missing; keeps the idea). Spec: {\"name\", \"kind\": clock|"
+             "live|countdown|timer|fact|plan|weather|list|other, \"size\", \"slot\", \"pieces\": [...], "
+             "\"source\": {...}, \"every_minutes\", \"status\", \"alert\", \"show_when\", \"when_empty\"}. "
+             "Sizes: small (the Next Trains card's size, about 4 lines), medium (about 8 lines), wide (2 lines, "
+             "over the Next card), side (a tall panel over the right side; the default), sheet (the whole "
+             "screen). Slots: small goes in trains (on top of Next Trains; the default), top_left (under the "
+             "clock), top_right or bottom_right (top or bottom of the right side); medium in trains, top_right or "
+             "bottom_right; wide in next. Cards sharing a slot take turns; a tap opens one big. A card too big for "
+             "its size is refused with what it needs: drop a piece, fewer rows (\"max\") or a bigger size. "
+             "Pieces: big {text, unit, label, icon}, line {text, icon}, list {items, or from: a list field; max}, "
+             "rows {rows: [{text, sub, value, icon, warn, bold}], or from: a list of rows; max} (1-2 rows draw "
+             "big like a scoreboard, more like a list), score {left, right, left_score, right_score, status}, "
+             "bar {percent, text}, clock {zone (IANA, like Asia/Tokyo), label}, countdown {to (ISO time or "
+             "{start}), label}, days_until {to, label}, timer {minutes, label} (a real Nestor timer), chart "
+             "{field, label} (that value over the week), picture {url}; icon: a picture address (PNG, JPEG, GIF "
+             "or WebP up to 1 MB) or a {field} holding one. Any card: status (label-row text, like \"{status}\"), "
+             "alert (a yes/no field that makes the status red, like \"live\"), show_when (a yes/no field: the card "
+             "pops up by itself while it's yes and closes 10 min after; free sources only), when_empty (pieces "
+             "shown when the source has nothing). Text can use {field} slots filled from the source: none (fixed "
+             "text); weather {place} (temp, words, high, low, rain, unit, place); plan {plan: words of a Datebook "
+             "plan's title} (title, start, when, place, status); scores {league: nba|wnba|ncaab|nfl|ncaaf|mlb|"
+             "nhl|mls|epl, team} (left, right, left_score, right_score, left_record, right_record, left_logo, "
+             "right_logo, teams (rows), status, live, ended; no game today: empty, next, last); buses {stop, "
+             "route, to, count} (the next Rutgers buses: stop, buses (lines), bus_rows (rows), route1, due1, "
+             "late1..., soon, empty); feed {url (a free public JSON address), fields: {name: \"path.0.to.value\" "
+             "or {path, decimals, commas, before, after}}, lists: {name: {path, text, sub, value, icon, max}}} "
+             "(any public JSON, free); web {ask, fields: {name: meaning}} (a small web look-up, for anything "
+             "else; up to 100 a day). Pick free sources first. Example, a game on top of Next Trains: {\"name\": "
+             "\"Rutgers\", \"kind\": \"live\", \"size\": \"small\", \"slot\": \"trains\", \"source\": {\"type\": "
+             "\"scores\", \"league\": \"ncaab\", \"team\": \"Rutgers\"}, \"status\": \"{status}\", \"alert\": "
+             "\"live\", \"show_when\": \"live\", \"pieces\": [{\"type\": \"rows\", \"from\": \"teams\"}], "
+             "\"when_empty\": [{\"type\": \"line\", \"text\": \"Next: {next}\"}, {\"type\": \"line\", \"text\": "
+             "\"{last}\"}]}. Every card is kept and named. Say one short line when it's up.",
+             {"action": {"type": "string", "enum": list(CARD_ACTIONS)},
+              "name": {"type": "string", "description": "The card's name (empty for make and list)"},
+              "spec": {"type": "string", "description": "For make and edit: the card as JSON; empty otherwise"},
+              "value": {"type": "string", "description": "For rename, schedule, cant_make, or \"new\" with make; "
+                                                         "empty otherwise"}},
+             strict=False),  # not strict, like wall_control: Nestor checks its inputs itself
         tool("plan_journey", "Plan how the user would get somewhere, step by step (walks, each train or bus with its "
              "stops and times, transfers, or a drive), and show it on the wall. Use it for 'show me the journey to X', "
              "'how would I get to X by bus', 'help me plan a trip to X using ...', and to re-plan for follow-ups "
@@ -206,6 +281,24 @@ def connector_tool_definitions():
              {"on": {"type": "boolean", "description": "true for the radio voice, false for his normal voice"}}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
+        tool("card_preview", "Claude Desktop only: draw wall cards before they go up, with the wall's own drawing "
+             "kit, at their real size and in their slot (small, medium and wide cards sit where they will on the "
+             "wall as it is now). Send a JSON array of 2 or 3 card specs (as for the cards tool) for layout options "
+             "side by side, then one spec (the one Aden picked) to see it on a picture of his 800x480 wall. Returns "
+             "artifact_html: show it in THIS chat as an artifact; never publish it or save it anywhere else. Push "
+             "only after he says to (desktop_card).",
+             {"specs": {"type": "string", "description": "A JSON array of card specs"}}),
+        tool("desktop_card", "Claude Desktop only: put a card on the wall after Aden approved its preview. Bigger "
+             "cards than John's: several pieces and sources, charts, pictures, any size and slot (see the cards "
+             "tool), a feed source for any free public JSON. A custom piece {\"type\": \"custom\", \"html\"} is only "
+             "for what the kit's pieces can't draw, at any size (it fills the card under its label row): EVERY "
+             "time you would write or change its code, first ask \"This needs custom code because ___. OK?\" and "
+             "only after he says yes send the spec with \"asked\": true. Custom code draws only: it has no "
+             "internet; with window.addEventListener('message', ...) it gets event.data.values (the card's latest), "
+             "event.data.history (the last 7 days: [[time, {field: value}], ...], up to 100 points; "
+             "\"history_fields\": [...] on the piece keeps only those) and event.data.size (px), and a new message "
+             "each time the values change while the code keeps running. Same name updates that card.",
+             {"spec": {"type": "string", "description": "The card as JSON (see the cards tool)"}}),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
              "rule with its number, category, words, when it applies and whether it's on, plus artifact_html, an "
              "organized page of them. Show the rules by publishing artifact_html as the artifact titled \"John's "
@@ -251,6 +344,11 @@ class JohnTools:
         # Say what's ringing, so "stop" or "turn it off" makes sense
         if ringing:
             line += f" Ringing now: {timers.ring_line(ringing, now)}"
+        wall_line = wall_live.describe_screen(now)
+
+        # Say what's on the wall, so "close that" or "scroll down" make sense
+        if wall_line:
+            line += f" {wall_line}"
 
         # Memories only need saying once per conversation
         if first_turn:
@@ -276,7 +374,16 @@ class JohnTools:
         elif name == "datebook_action":
             item_id = arguments["id"].strip()
             item = int(item_id) if item_id.isdigit() else item_id
-            queued = datebook.add_action(arguments["action"], item or None, arguments["text"] or None)
+            action = arguments["action"]
+
+            # Crossing off, bringing back and to-dos happen at once; the rest wait for the phone
+            if action == "done":
+                return json.dumps(datebook.cross_off(item))
+            elif action == "undone":
+                return json.dumps(datebook.bring_back(item))
+            elif action == "todo":
+                return json.dumps({"added": datebook.new_todo(arguments["text"], arguments.get("day") or "")})
+            queued = datebook.add_action(action, item or None, arguments["text"] or None)
             return json.dumps({"queued": queued, "phone_home": datebook.phone_home()})
         elif name == "add_reminder":
             moment = datetime.datetime.fromisoformat(arguments["at"])
@@ -336,6 +443,19 @@ class JohnTools:
             return json.dumps({"sent_to_datebook": plan, "phone": phone})
         elif name in ("john_rules", "add_john_rule", "edit_john_rule", "switch_john_rule", "remove_john_rule"):
             return self.rules(name, arguments)
+        elif name == "card_preview":
+            return json.dumps({"artifact_html": wall_cards.preview_html(json.loads(arguments["specs"])),
+                               "show": "as an artifact in this chat only; never publish it"})
+        elif name == "desktop_card":
+            made = wall_cards.make_card(arguments["spec"], made_by="desktop", allow_custom=True)
+            self.start_timers(made)
+            return json.dumps({"made": made["name"], "shown": wall_cards.show_card(made["id"])["name"]})
+        elif name == "cards":
+            return json.dumps(self.cards(arguments["action"], arguments.get("name") or "", arguments.get("spec") or "",
+                                         arguments.get("value") or ""))
+        elif name == "wall_control":
+            return json.dumps(self.wall(arguments["action"], str(arguments.get("target") or "").strip().lower(),
+                                        int(arguments.get("minutes") or 0)))
         elif name == "show_on_wall":
             return json.dumps({"shown": wall_live.show(arguments["view"])})
         elif name == "speak":
@@ -443,7 +563,7 @@ class JohnTools:
         lists = dict(state["lists"]) if isinstance(state["lists"], dict) else {}
         lookup = datebook.class_lookup(state, self.settings.get("class_names"))
         lists["assignments"] = self.spoken_items(lists.get("assignments"), lookup)
-        overview = {part: state.get(part) for part in ("notes", "reminders", "trip")}
+        overview = {part: state.get(part) for part in ("notes", "reminders", "todos", "trip")}
         overview.update(events=self.spoken_items(state.get("events"), lookup),
                         waiting=self.spoken_items(state.get("waiting"), lookup), lists=lists)
         overview.update(phone_home=state["phone_home"], copy_is_old=state["stale"], updated=state.get("updated"),
@@ -564,6 +684,139 @@ class JohnTools:
         level = max(0, min(100, percent)) / 100
         self.announcer.speaker.set_volume(level)
         return json.dumps({"percent": round(level * 100)})
+
+    # John's cards (see the cards tool): make, change, show, close, keep up, favourite, rename, delete, schedule, list,
+    # read one's values, or keep an idea he couldn't make; returns what happened
+    def cards(self, action, name, spec, value):
+        now = datetime.datetime.now()
+
+        # Each action by name
+        if action in ("make", "edit"):
+            described = json.loads(spec)
+
+            # Changing a card keeps its name, so the old one is updated
+            if action == "edit" and name:
+                described["name"] = name
+            made = wall_cards.make_card(described, new=value.strip().lower() == "new", now=now)
+            self.start_timers(made)
+            return {"made": made["name"], "shown": wall_cards.show_card(made["id"], now=now)["name"]}
+        elif action == "show":
+            found = wall_cards.find_card(wall_cards.read_store(), name)
+            self.start_timers(found or {})
+            return {"shown": wall_cards.show_card(name, now=now)["name"]}
+        elif action in ("close", "keep_up"):
+            wall_live.send("card_" + action, name=name)
+            return {"done": f"{action.replace('_', ' ')} {name}"}
+        elif action in ("favourite", "unfavourite", "rename", "delete", "schedule", "unschedule"):
+            card = wall_cards.change_card(name, action, value, now)
+            return {"done": action, "card": card["name"], "schedules": card.get("schedules", [])}
+        elif action == "list":
+            store = wall_cards.read_store()
+            return {"cards": [{"name": card["name"], "kind": card["kind"], "favourite": card.get("favourite"),
+                               "scheduled": card.get("schedules")} for card in store["cards"]],
+                    "ideas": store["ideas"][-10:]}
+        elif action == "read":
+            card = wall_cards.find_card(wall_cards.read_store(), name)
+
+            # Only cards that exist
+            if not card:
+                raise ValueError(f"there's no card called {name}")
+            return {"card": card["name"], "values": card.get("values"), "as_of": card.get("refreshed"),
+                    "couldnt_update": card.get("error")}
+        elif action == "cant_make":
+            wall_cards.add_idea(name, value, now)
+            return {"saved_idea": True}
+        raise ValueError(f"can't {action} a card")
+
+    # Start the Nestor timer behind each timer piece of a card (a timer card is a real timer that rings)
+    def start_timers(self, card):
+        # Each timer piece
+        for piece in card.get("pieces") or []:
+            # Only timers with a length
+            if piece.get("type") == "timer" and piece.get("minutes"):
+                timers.add_timer(float(piece["minutes"]) * 60, piece.get("label") or card.get("name", ""))
+
+    # Work the wall like a finger would (see the wall_control tool); returns what was done (or what's on the wall), and
+    # remembers how to undo it
+    def wall(self, action, target, minutes):
+        now = datetime.datetime.now()
+        state = wall_live.tweaks(now)
+        midnight = datetime.datetime.combine(now.date() + datetime.timedelta(days=1), datetime.time())
+
+        # A time some minutes from now (or the usual number), as the tweaks keep it
+        def later(usual):
+            return (now + datetime.timedelta(minutes=minutes or usual)).isoformat(timespec="seconds")
+
+        # Look first, or undo; everything else changes the wall
+        if action == "whats_on":
+            return {"wall": wall_live.describe_screen(now) or "the wall hasn't said what it shows yet"}
+        elif action == "undo":
+            return {"undone": wall_live.undo_last() or "nothing to undo"}
+        elif action == "open" and target in WALL_SCREENS:
+            wall_live.show(WALL_SCREENS[target])
+            done, undo = f"opened the {target} screen", [("show", {"view": "close"})]
+        elif action == "close":
+            shown = wall_live.screen.get("open")
+            wall_live.show("close")
+            done, undo = "closed it", [("show", {"view": shown})] if shown in wall_live.WALL_VIEWS else []
+        elif action == "flip_trains":
+            wall_live.set_tweaks(flipped=not state["flipped"], station="", station_until="")
+            wall_live.show("trains")
+            done = "flipped the Trains screen " + ("back" if state["flipped"] else "to the way back")
+            undo = [("tweaks", {"flipped": state["flipped"]})]
+        elif action == "trains_from" and self.rail:
+            code = trains.find_station(self.rail.stations(), target)
+
+            # A station has to be found
+            if not code:
+                raise ValueError(f"no NJ Transit station matches {target}")
+            wall_live.set_tweaks(station=code, station_until=later(10))
+            wall_live.show("trains")
+            done, undo = f"opened the Trains screen for {target}", [("tweaks", {"station": "", "station_until": ""})]
+        elif action == "list":
+            key = target if target in ("bills", "assignments", "trips", "packages") else ""
+            wall_live.send("list", key=key)
+            done, undo = f"opened {target or 'the lists'}", [("show", {"view": "close"})]
+        elif action == "week":
+            ahead = target.startswith("next")
+            wall_live.send("week", ahead=ahead)
+            done, undo = f"opened {'next' if ahead else 'this'} week", [("show", {"view": "close"})]
+        elif action == "train_stops":
+            wall_live.send("stops", time=target)
+            done, undo = f"opened the stops for the {target}", [("stops", {"time": ""})]
+        elif action == "scroll":
+            way = "up" if target.startswith("up") else "down"
+            wall_live.send("scroll", way=way)
+            done, undo = f"scrolled {way}", [("scroll", {"way": "down" if way == "up" else "up"})]
+        elif action in ("off", "wake"):
+            wall_live.set_tweaks(off_until=later(60) if action == "off" else "")
+
+            # Waking also shows the wall over the night clock for a while
+            if action == "wake":
+                wall_live.send("wake")
+            done = f"turned the screen off for {minutes or 60} minutes" if action == "off" else "woke the wall"
+            undo = [("tweaks", {"off_until": state["off_until"]})]
+        elif action in ("dim", "bright"):
+            wall_live.set_tweaks(dim_until=later(60) if action == "dim" else "")
+            done = "dimmed the wall" if action == "dim" else "set it back to full brightness"
+            undo = [("tweaks", {"dim_until": state["dim_until"]})]
+        elif action in ("hide", "unhide") and target in RAIL_NAMES:
+            hidden = dict(state["hidden"])
+            hidden.pop(RAIL_NAMES[target], None)
+
+            # Hiding lasts until midnight
+            if action == "hide":
+                hidden[RAIL_NAMES[target]] = midnight.isoformat(timespec="seconds")
+            wall_live.set_tweaks(hidden=hidden)
+            done = f"{'hid' if action == 'hide' else 'brought back'} {target}"
+            undo = [("tweaks", {"hidden": state["hidden"]})]
+        elif action == "keep_on":
+            wall_live.set_tweaks(awake_until=later(0) if minutes else midnight.isoformat(timespec="seconds"))
+            done, undo = "kept the wall on", [("tweaks", {"awake_until": state["awake_until"]})]
+        else:
+            raise ValueError(f"can't {action} {target} on the wall".replace("  ", " "))
+        wall_live.remember(done, undo)
+        return {"done": done}
 
     # The next Rutgers buses from a stop (on a route, toward a stop, when given), with their live delays
     def next_buses(self, from_stop, route, to_stop):

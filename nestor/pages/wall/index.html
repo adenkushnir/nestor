@@ -197,7 +197,10 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
 .tsunder { font-size: 13px; color: var(--muted); }
 .tsunder.warn { color: var(--warn); }
 .tsearly { font-size: 13px; color: #9fd8ff; }
-.lcols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; height: 100%; }
+.lcols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 100%; }
+.crossed { opacity: 0.45; }
+.crossed b, .crossed .lt { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.7); }
+.todolabel { color: #b8f08f; }
 .lcol { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)); }
@@ -229,7 +232,43 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
 .fstage { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); }
 .fstage.done { opacity: 0.5; }
 .fstage.now { background: #ff5a6e; border-color: #ff5a6e; color: #fff; font-weight: 700; }
+.cardlayer { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
+.cardlayer .cardbox { pointer-events: auto; }
+.slotspace { flex-shrink: 0; }
+.cardchip { display: inline-block; margin-top: 8px; margin-right: 6px; padding: 4px 12px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: #fff; background: rgba(8, 20, 36, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.4); text-shadow: none; }
+.ctiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ctile { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-height: 86px;
+  padding: 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--k);
+  background: rgba(10, 30, 52, 0.55); }
+.ctile b { font-size: 14px; }
+.ctile { position: relative; overflow: hidden; touch-action: none; }
+.ctile.holding { box-shadow: 0 0 0 3px rgba(255, 138, 152, 0.9); transform: scale(0.97); transition: transform 0.15s; }
+.ctile.holding::after { content: ""; position: absolute; left: 0; bottom: 0; height: 5px; width: 0;
+  background: #ff8a98; animation: holdfill 0.5s linear forwards; }
+@keyframes holdfill { to { width: 100%; } }
+.ctile.asking { justify-content: flex-start; border: 2px solid #ff8a98; border-top-width: 3px;
+  background: rgba(60, 14, 24, 0.85); }
+.ctile.asking b { color: #ffd0d6; }
+.cdelbtns { display: flex; gap: 6px; margin-top: auto; }
+.cdelbtns button { height: 34px; padding: 0 14px; font-size: 14px; }
+.cdelete { border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 999px; color: #fff; font-weight: 700;
+  font-family: inherit; cursor: none; background: linear-gradient(180deg, #ff6f80, #d93a52); }
+.cval { font-size: 22px; font-weight: 300; }
+.johnglow { box-shadow: 0 0 0 3px #5adbea, 0 0 26px rgba(90, 219, 234, 0.85) !important; transition: box-shadow 0.3s; }
+.offscreen { position: absolute; inset: 0; z-index: 40; display: none; background: #000; }
+.offscreen.on { display: block; }
+.dimmer { position: absolute; inset: 0; z-index: 35; display: none; background: rgba(0, 0, 0, 0.55);
+  pointer-events: none; }
+.dimmer.on { display: block; }
+.flipon { display: inline-block; margin-left: 4px; padding: 0 8px; font-size: 14px; font-weight: 700; color: #9fd8ff; }
+.flipbtn { height: 30px; padding: 0 12px; font-size: 15px; margin-left: 10px; vertical-align: 2px; }
+.flipchip { margin-left: 8px; font-size: 11px; font-weight: 700; color: #ffd59a; vertical-align: 3px;
+  background: rgba(255, 190, 106, 0.18); border: 1px solid rgba(255, 190, 106, 0.5); border-radius: 999px;
+  padding: 1px 8px; }
 </style>
+<link rel="stylesheet" href="screen/cardkit.css">
 </head>
 <body>
 <div class="screen" id="screen">
@@ -241,13 +280,17 @@ html, body { margin: 0; background: #000; color: var(--ink); font-family: var(--
   <canvas class="gap" id="frontfx" width="470" height="334" aria-hidden="true"></canvas>
   <div class="layer latedim" id="lateDim"></div>
   <div class="ui" id="cards"></div>
+  <div class="cardlayer" id="cardlayer"></div>
   <div class="layer flash" id="flash"></div>
   <div class="bigview" id="big"></div>
   <div class="nightclock" id="night"></div>
+  <div class="dimmer" id="dimmer"></div>
+  <div class="offscreen" id="offscreen"></div>
   <div class="walltoast" id="wallToast" role="status"></div>
   <canvas class="layer edgecanvas" id="edgeglow" width="800" height="480" aria-hidden="true"></canvas>
 </div>
 <script src="screen/scene.js"></script>
+<script src="screen/cardkit.js"></script>
 <script src="screen/cards.js"></script>
 </body>
 </html>

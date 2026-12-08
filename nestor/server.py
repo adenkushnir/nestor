@@ -15,6 +15,7 @@ from nestor import reminders
 from nestor import routines
 from nestor import spotify
 from nestor import timers
+from nestor import wall_cards
 from nestor import wall_live
 from nestor.announcer import MAX_TEXT_LENGTH
 from nestor.announcer import read_history
@@ -369,6 +370,105 @@ def create_app(announcer, settings):
     @app.get("/wall/state")
     def wall_state():
         return refuse_unpaired() or jsonify(wall.state())
+
+    # What the wall shows right now (it sends this whenever it changes), so John can see it
+    @app.post("/wall/screen")
+    def wall_screen_report():
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices may report
+        if refused:
+            return refused
+        body, error = read_body()
+
+        # A body that isn't a JSON object is refused
+        if error:
+            return error
+        wall_live.report(dict(body))
+        return jsonify(ok=True)
+
+    # A tap on the wall that changes Nestor's side: "flip" turns the Trains screen around (its title's ⇄), "flip_on"
+    # opens it the way back (the rail card's ⇄); answers {"flipped"}
+    @app.post("/wall/act")
+    def wall_act():
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices may act
+        if refused:
+            return refused
+        body, error = read_body()
+        action = body.get("action") if not error else ""
+
+        # Flip, flip on, cross a thing off (or back on) the lists, or a card's buttons; anything else is refused
+        if action in ("card_fav", "card_seen", "card_timer", "card_delete") and body.get("id"):
+            return jsonify(card_button(action, body["id"], body.get("button", "")))
+        elif action == "cross" and body.get("id") not in (None, ""):
+            crossed = bool(body.get("crossed"))
+            done = (datebook.bring_back if crossed else datebook.cross_off)(body["id"], body.get("kind") or None)
+            return jsonify(done)
+        elif action == "flip":
+            wall_live.set_tweaks(flipped=not wall_live.tweaks()["flipped"], station="", station_until="")
+        elif action == "flip_on":
+            wall_live.set_tweaks(flipped=True, station="", station_until="")
+        else:
+            return error or (jsonify(error="action must be flip or flip_on"), 400)
+        return jsonify(flipped=wall_live.tweaks()["flipped"])
+
+    # Datebook's Show on wall: a plan's card ({"title", "start", "place"}) goes up on the wall; answers {"shown"}
+    @app.post("/wall/plan-card")
+    def wall_plan_card():
+        refused = refuse_unpaired()
+
+        # Only paired phones (and this machine) may put cards up
+        if refused:
+            return refused
+        body, error = read_body()
+
+        # A plan without its title or start is refused
+        try:
+            shown = wall_cards.plan_card(str(body.get("title") or ""), str(body.get("start") or ""),
+                                         str(body.get("place") or "")) if not error else None
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+        return error or jsonify(shown=shown["name"])
+
+    # A picture downloaded for a card (only this machine, the wall, and paired devices)
+    @app.get("/wall/card-image/<path:file_name>")
+    def card_image(file_name):
+        return refuse_unpaired() or send_from_directory(wall_cards.IMAGES_DIR, file_name, max_age=86400)
+
+    # A card's button on the wall: Favourite (on or off), a tile on the Cards screen (shows it, as John would), Delete
+    # after holding a tile (not favourites: they're unfavourited first), or a timer card's Start, Stop or Reset (its
+    # real Nestor timer)
+    def card_button(action, card_id, button):
+        card = wall_cards.find_card(wall_cards.read_store(), card_id)
+
+        # Only cards that exist
+        if not card:
+            return {"error": "no such card"}
+        elif action == "card_delete" and card.get("favourite"):
+            return {"error": f"Unfavourite {card['name']} first"}
+        elif action == "card_delete":
+            wall_cards.change_card(card_id, "delete")
+            return {"deleted": card["name"]}
+        elif action == "card_fav":
+            changed = wall_cards.change_card(card_id, "unfavourite" if card.get("favourite") else "favourite")
+            return {"favourite": changed.get("favourite")}
+        elif action == "card_seen":
+            return {"shown": wall_cards.show_card(card_id)["name"]}
+        pieces = [piece for piece in card["pieces"] if piece.get("type") == "timer"]
+        label = (pieces[0].get("label") if pieces else "") or card["name"]
+
+        # Stop and Reset end the timer; Start starts it again from its full length
+        for item in timers.timers_data()["items"]:
+            # Only this card's timer
+            if item["kind"] == "timer" and item.get("label", "").lower() == label.lower():
+                timers.cancel(item["id"])
+
+        # Start rings again after the card's minutes
+        if button == "start" and pieces and pieces[0].get("minutes"):
+            timers.add_timer(float(pieces[0]["minutes"]) * 60, label)
+        return {"timer": button}
 
     # Stop John mid-conversation (a tap anywhere on the wall while he listens, thinks or talks); answers {"stopped"}
     @app.post("/john/stop")
