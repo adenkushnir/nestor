@@ -549,7 +549,8 @@ connector the Claude app starts by itself. A chat can then:
   - `refresh`: run a feed now (weather, trains, buses, music, GitHub, cards) and get its result or its error;
   - `restart`: start one part again, reading `config.yaml` and `.env` afresh, or the whole service (only where the
     board's service starts Nestor again; the chat waits and shows its health once it's back);
-  - `config_check`: which settings, keys and sign-ins are there, missing or were refused, never their values;
+  - `config_check`: which settings, keys and sign-ins are there, missing or were refused (never their values), and
+    whether `home_location` is a place the weather service knows;
   - `clear_cache`: drop one feed's kept data (weather, buses, trains, cards, speech) so it's fetched fresh.
 
   They only touch Nestor's own parts and its `data/` and `cache/` folders: no shell commands, no other files, no

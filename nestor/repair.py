@@ -801,11 +801,29 @@ def config_check():
                   ("train_from", "the usual trip; Datebook's saved trip wins"), ("train_to", ""),
                   ("quiet_hours", "empty means alerts are never held"), ("john_owner_name", ""),
                   ("nestor_url", "only needed on the PC, to find a Nestor on the board"))]
+    home_value = next(value for value in values if value["name"] == "home_location")
+    home_problem = ""
 
     # A street address as the home is worth a word (its town is what's looked up)
     if weather.STREET.match(home):
-        next(value for value in values if value["name"] == "home_location")["note"] = (
-            "holds a street address: the weather uses its town, and the address belongs in home_address")
+        home_value["note"] = ("holds a street address: the weather uses its town, and the address belongs in "
+                              "home_address")
+
+    # A home the weather service can't find means no weather, so it's a problem; one that can't be checked now isn't
+    if home.strip():
+        # Look it up the way the weather does (a place found before needs no request)
+        try:
+            found_as = weather.find_location(home)["name"]
+            home_value["note"] += f"; the weather service finds it as {found_as}"
+        except ValueError as error:
+            # A street address is never repeated back, only what's wrong with it
+            reason = ("it holds a street address whose town the weather service doesn't know; use 'Town, ST', a ZIP "
+                      "code, or 'lat,lon'") if weather.STREET.match(home) else str(error)
+            home_value["state"] = "not found"
+            home_value["note"] = reason
+            home_problem = f"home_location is not found ({reason}): needed for the weather and sun times"
+        except Exception as error:
+            home_value["note"] += f"; couldn't be checked just now: {weather.problem_text(error)}"
     sign_ins = [
         {"name": "Spotify", "state": "signed in" if spotify.music and spotify.music.signed_in() else "not signed in"},
         {"name": "GitHub CLI", "state": "logged in" if watcher and watcher.token else "not logged in, or GitHub "
@@ -824,6 +842,7 @@ def config_check():
     problems = [f"{key['name']} is {key['state']}" + (f" ({key['note']})" if key["note"] else "") +
                 f": needed for {key['for']}" for key in keys
                 if key["state"] in ("refused", "wrong shape") or (key["state"] == "missing" and key["needed"])]
+    problems += [home_problem] if home_problem else []
     return {"keys": keys, "settings": values, "sign_ins": sign_ins, "files": files, "problems": problems,
             "note": "Values are never shown. A key Nestor has no use for as it's set up isn't a problem when missing."}
 

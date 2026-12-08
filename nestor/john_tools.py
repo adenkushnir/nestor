@@ -351,8 +351,9 @@ def repair_tool_definitions():
              "before restarting the whole service. Noted in the recent alerts.",
              {"component": {"type": "string", "enum": list(repair.CAN_RESTART)}}, strict=False),
         tool("config_check", "Which settings, API keys and sign-ins Nestor has, which are missing, the wrong shape, "
-             "or were refused the last time they were used. Never shows a value. Use it when health or logs point at "
-             "a key, a sign-in or a setting."),
+             "or were refused the last time they were used, and whether home_location is a place the weather service "
+             "knows. Never shows a key or a password. Use it when health or logs point at a key, a sign-in or a "
+             "setting."),
         tool("clear_cache", "Clear the kept data of one feed so it's fetched fresh (weather: forecasts and looked-up "
              "places; buses: the Rutgers timetable; trains: the station list and kept boards; cards: downloaded "
              "pictures; speech: generated audio). Use it when a feed keeps showing wrong or old data after a "
