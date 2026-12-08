@@ -8,6 +8,7 @@ import threading
 import time
 from nestor import chime
 from nestor import govee
+from nestor import radio_voice
 from nestor import spotify
 from nestor import tts
 from nestor.config import DATA_DIR
@@ -218,8 +219,8 @@ class Announcer:
         # An empty batch has nothing to say
         if not items:
             return
-        audio = [item if isinstance(item, dict) else {"text": item, "speech": tts.make_speech(item, self.voice,
-                 self.voice_rate, self.voice_pitch)} for item in items]
+        audio = [item if isinstance(item, dict) else {"text": item, "speech": radio_voice.speech(item, self.voice,
+                 self.voice_rate, self.voice_pitch)} for item in items]  # the radio voice while it's on
         saved = self.speaker.snapshot()
         self.speaker.interrupted.clear()
         spotify.duck()  # Spotify on the phone or laptop goes quieter while Nestor speaks
