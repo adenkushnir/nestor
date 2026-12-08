@@ -18,11 +18,14 @@ const OFFICE_CLIP_FADE_MS = 400;  // John's moving patch fades in and out over t
 const OFFICE_SHEET_ACROSS = 12;  // A sheet of frames has this many across, and shows this many a second
 const OFFICE_FRAME_MS = 1000 / OFFICE_SHEET_ACROSS;  // While words play, John's talking patch steps this often
 const OFFICE_MOUTH_LEAD = 0.1;  // His mouth opens this many seconds before a phrase's first word
+const OFFICE_TURN_FIRST_MS = 5000;  // A patch that plays only now and then first plays this long into its pose,
+const OFFICE_TURN_WAIT_MS = 52000;  // and then waits this long between plays
 // John's moving patches: for each, the pose it plays over, whether he talks in it (a quiet patch plays all the time in
 // its pose, a talking one over it while words play), the sheet's rows of frames (a row a second) and its box on the
-// screen (left, top, width, height)
+// screen (left, top, width, height). One marked nowAndThen plays once through and then waits, so John sits still
+// between its plays.
 const OFFICE_CLIPS = {
-  idle: {pose: "sit", talks: false, rows: 8, box: [309, 85, 164, 240]},
+  idle: {pose: "sit", talks: false, rows: 8, box: [309, 85, 164, 240], nowAndThen: true},
   talk: {pose: "sit", talks: true, rows: 7, box: [308, 83, 176, 230]},
   typing: {pose: "typing", talks: false, rows: 6, box: [278, 87, 238, 246]},
   typetalk: {pose: "typing", talks: true, rows: 8, box: [311, 86, 178, 242]},
@@ -77,7 +80,8 @@ const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138,
   [186, 66, 4.5, 2.8], [204, 84, 7, 4.6], [226, 62, 5.5, 1.6], [244, 90, 6.5, 3.9]];
 const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
   music: "", musicUntil: 0, rainTimer: 0, clips: {quiet: "", talk: ""}, clipTimers: {quiet: 0, talk: 0}, speechId: 0,
-  speechAt: 0, talkFrame: 0, talkTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
+  speechAt: 0, talkFrame: 0, talkTimer: 0, turnTimer: 0, turnPlaying: false, built: false, pictures: [], drawn: "",
+  strip: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -189,6 +193,41 @@ function officeClipFor(pose, talks) {
   }
   return Object.keys(OFFICE_CLIPS).find((name) => OFFICE_CLIPS[name].pose === pose &&
     OFFICE_CLIPS[name].talks === talks) || "";
+}
+
+// Return the quiet patch that plays over John's pose right now. One that plays only now and then takes turns, a play
+// and a long wait, for as long as the office shows its pose; "" while it waits.
+function officeQuietNow(pose) {
+  const name = officeClipFor(pose, false);
+
+  // Any other patch plays all the time, and the turns stop
+  if (!name || !OFFICE_CLIPS[name].nowAndThen) {
+    clearTimeout(office.turnTimer);
+    Object.assign(office, {turnTimer: 0, turnPlaying: false});
+    return name;
+  }
+
+  // The turns start with a short wait
+  if (!office.turnTimer) {
+    officeTurn(name, false, OFFICE_TURN_FIRST_MS);
+  }
+  return office.turnPlaying ? name : "";
+}
+
+// Start a now-and-then patch's play or its wait; when that's over the other one starts and the office is drawn
+// again, unless the office has gone away (then the turns start afresh the next time it's drawn)
+function officeTurn(name, playing, lasts) {
+  office.turnPlaying = playing;
+  office.turnTimer = setTimeout(() => {
+    office.turnTimer = 0;
+    office.turnPlaying = false;
+
+    // Only an office on the screen keeps taking turns
+    if (officeShowing()) {
+      officeTurn(name, !playing, playing ? OFFICE_TURN_WAIT_MS : OFFICE_CLIPS[name].rows * 1000);
+      drawOffice();
+    }
+  }, lasts);
 }
 
 // Play one of John's moving patches of a kind ("quiet" or "talk"; "" for none): whatever plays of that kind fades out,
@@ -439,7 +478,7 @@ function drawOffice() {
   const pose = officePose();
   const wait = pose === office.pose || !office.pose ? 0 : OFFICE_FADE_MS;  // a cross-fade has to finish first
   showOfficePose(pose);
-  showOfficeClip("quiet", officeClipFor(pose, false), wait);
+  showOfficeClip("quiet", officeQuietNow(pose), wait);
   showOfficeClip("talk", live.speaking ? officeClipFor(pose, true) : "", wait);
 
   // The talking patch steps while words play

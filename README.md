@@ -448,11 +448,12 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   about that session, the lamp to switch it off, and the radio for a random line from his station. Tap the record
   player to pause Spotify or carry on where it left off: a record spins over it and the strip names the song while
   music plays. The filing cabinet shows what Claude finished today, and the door leaves. Rain runs down the window,
-  a passing car's lights sweep the wall now and then, the lamp flickers and the ceiling fan turns. John moves too:
-  John moves in every pose but the dark one (he breathes at his desk, types, turns a page, watches the rain,
-  dozes) and talks in each when he speaks, his mouth closing in the pauses between his phrases (patches cut from
-  short video clips, laid over the still pictures; Nestor notes when each word is spoken as it makes the speech). Cards you ask John for while the office
-  is open show over it, where the wall would put them. The office steps aside for anything that rings and for a
+  a passing car's lights sweep the wall now and then, the lamp flickers and the ceiling fan turns. John moves
+  in every pose but the dark one (at his desk he sighs and glances aside about once a minute; he types, turns a
+  page, watches the rain, dozes) and talks in each when he speaks, his mouth closing in the pauses between his
+  phrases (patches cut from short video clips, laid over the still pictures; Nestor notes when each word is spoken
+  as it makes the speech). Cards you ask John for while the office is open show over it, where the wall would put
+  them. The office steps aside for anything that rings and for a
   bigger screen, and the night clock takes over at bedtime. The garden scene rests while it's open, and the lite look
   swaps the pictures without fading and keeps the room still. Sessions come
   in through `POST /office/session`; `/screen/office-test.html` has buttons that pretend to be Claude Code.
