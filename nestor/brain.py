@@ -103,6 +103,13 @@ class Brain:
         self.model = settings.get("john_model", "claude-opus-5-5")
         self.effort = settings.get("john_effort", "low")
         self.tools = JohnTools(announcer, settings, rail)
+
+        # The laptop demo has no lights, so John isn't told about them
+        if settings.get("demo"):
+            from nestor.demo.setup import prompt_without_lights
+            from nestor.demo.setup import without_lights
+            self.system_prompt = prompt_without_lights(self.system_prompt)
+            self.tools.definitions = without_lights(self.tools.definitions)
         self.messages = []
         self.last_turn = None
         self.rules = ""  # Aden's rules that apply right now, added to the instructions each turn

@@ -477,6 +477,52 @@ The pictures, the hare's poses and the Selawik font are in `nestor/pages/wall/`,
 (`cardkit.js` and `cardkit.css`), which Claude Desktop's card previews use too. The page asks `/wall/state` for its
 data every 20 seconds, and follows `/wall/live` (John, what's ringing, the night clock, timers) as it changes.
 
+## The laptop demo
+
+Nestor can run on a Windows laptop by itself, with no speaker, board, lights, Spotify or phone, to show what it does.
+With `demo: true` in `config.yaml`:
+
+- it speaks through the laptop's own speakers, and its web server only answers the laptop itself;
+- the weather at home, the trains (a made-up Harbor Line from Elmwood to Harbor Street), the music (songs on the Now
+  playing card, with no sound) and Datebook (a made-up week, with a pretend phone that does what John and the wall ask
+  straight away) are stand-ins;
+- everything else is real: John's answers from Claude, his cards, the weather in other cities, scores and web
+  searches. The lights are left out of what John knows.
+
+Use a separate copy of the repo for it: the demo writes its made-up week into `data/` each time it starts, over
+whatever Datebook sent before, and forgets what was crossed off.
+
+```bash
+.venv/Scripts/python -m pip install time-machine
+```
+
+A `config.yaml` for the demo:
+
+```yaml
+demo: true
+home_location: "Elmwood"
+train_from: "EW"
+train_to: "HS"
+john: true
+govee: false
+spotify: false
+github_watch: false
+```
+
+`.env` needs `ANTHROPIC_API_KEY` for John's answers. With `speech_to_text: openai` and an `OPENAI_API_KEY` he hears
+through OpenAI; without the key he hears with Whisper on the laptop. Journeys need `GOOGLE_MAPS_KEY`, and John says so
+when it's missing.
+
+Start it with `.venv/Scripts/python -m nestor` and open `http://localhost:8765/demo`:
+
+- **The wall** at its real size, with a time slider, jump buttons from Dawn to Bedtime and a button for each weather
+  under it. The demo's clock is the whole program's clock, so the light, the night clock, reminders and the briefing
+  all follow the time you pick.
+- **A chat with John** beside it: type, hold the talk button (or the space bar), or switch on "Hey John". What's said
+  either way shows in the chat, and follow-ups carry over between them.
+
+The demo's code is in `nestor/demo/` and its page in `nestor/pages/demo/`.
+
 ## Claude Code and Claude Desktop
 
 Claude Code and the Claude Desktop app on this PC can use Nestor's tools through `nestor_connector.py`, a small MCP
