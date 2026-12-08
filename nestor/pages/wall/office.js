@@ -4,8 +4,9 @@
 // filing cabinet, the phone, the record player (plays or pauses Spotify), John, a tab, and the door (which leaves).
 // John answers taps out loud on the speaker (Nestor picks his line); nothing he says is written on the screen. Rain
 // runs down the window, a car's lights pass now and then, the lamp flickers, and a record spins while music plays.
-// John himself moves: his mouth, ears and eyes while words play on the speaker, his hands while he types; and the
-// ceiling fan turns. Those are patches cut from short video clips, laid over the still pictures.
+// John himself moves: a quiet patch for his pose plays all the time (breathing, typing, reading, dozing), a talking
+// one over it while words play on the speaker (his mouth closing in the pauses between his phrases); and the ceiling
+// fan turns. Those are patches cut from short video clips, laid over the still pictures.
 // It opens with a tap on the hare or by asking John, steps aside for anything that rings and for the bigger screens,
 // and gives way to the night clock; cards John puts up while it's open show over it.
 const OFFICE_POSES = ["sit", "typing", "phone", "feet", "rain", "file", "dozing", "lampoff"];
@@ -15,9 +16,35 @@ const OFFICE_MUSIC_MS = 8000;  // A tap on the record player is believed this lo
 const OFFICE_TABS = 3;  // More sessions than this share a "+2 more" tab
 const OFFICE_CLIP_FADE_MS = 400;  // John's moving patch fades in and out over this long
 const OFFICE_SHEET_ACROSS = 12;  // A sheet of frames has this many across, and shows this many a second
-// John's moving patches: for each, the sheet's rows of frames (a row a second) and its box on the screen (left, top,
-// width, height). "talk" plays over the "sit" picture, "typing" over the "typing" one.
-const OFFICE_CLIPS = {talk: {rows: 8, box: [284, 88, 228, 240]}, typing: {rows: 6, box: [284, 88, 228, 240]}};
+const OFFICE_FRAME_MS = 1000 / OFFICE_SHEET_ACROSS;  // While words play, John's talking patch steps this often
+const OFFICE_MOUTH_LEAD = 0.1;  // His mouth opens this many seconds before a phrase's first word
+// John's moving patches: for each, the pose it plays over, whether he talks in it (a quiet patch plays all the time in
+// its pose, a talking one over it while words play), the sheet's rows of frames (a row a second) and its box on the
+// screen (left, top, width, height)
+const OFFICE_CLIPS = {
+  idle: {pose: "sit", talks: false, rows: 8, box: [309, 85, 164, 240]},
+  talk: {pose: "sit", talks: true, rows: 7, box: [308, 83, 176, 230]},
+  typing: {pose: "typing", talks: false, rows: 6, box: [278, 87, 238, 246]},
+  typetalk: {pose: "typing", talks: true, rows: 8, box: [311, 86, 178, 242]},
+  phone: {pose: "phone", talks: true, rows: 8, box: [307, 83, 184, 238]},
+  file: {pose: "file", talks: false, rows: 8, box: [306, 83, 196, 246]},
+  filetalk: {pose: "file", talks: true, rows: 7, box: [308, 84, 180, 198]},
+  feet: {pose: "feet", talks: false, rows: 8, box: [308, 92, 276, 242]},
+  feettalk: {pose: "feet", talks: true, rows: 7, box: [309, 92, 182, 230]},
+  rain: {pose: "rain", talks: false, rows: 8, box: [307, 84, 182, 238]},
+  raintalk: {pose: "rain", talks: true, rows: 8, box: [309, 87, 196, 134]},
+  dozing: {pose: "dozing", talks: false, rows: 8, box: [285, 92, 206, 232]},
+  dozingtalk: {pose: "dozing", talks: true, rows: 7, box: [291, 115, 204, 210]}};
+// For each talking patch, its frames in order: 1 where John's mouth is closed (he waits on one in a pause), 0 where
+// it's open. In the rain he has his back to you, so any frame will do; typing, his mouth can't be followed.
+const OFFICE_SHUT = {
+  talk: "111111100011110011000011000011111110000000101001100011000111111100100011001000001111",
+  typetalk: "0".repeat(96),
+  phone: "010100001001100000100000001010001111111101000000000000011010000000000101101010001010000011111111",
+  filetalk: "100100111000001110001001001111110011011000110101100111110011111101001000110000111111",
+  feettalk: "111100000000011110110000010010111110000001111011111000110100111110000110001000011111",
+  raintalk: "1".repeat(96),
+  dozingtalk: "111111000011011001110010110000001111111010001100110110110011111110110110011001111111"};
 const OFFICE_FAN = {rows: 8, box: [290, 16, 220, 50]};  // The ceiling fan's patch, the same in every pose
 // Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
@@ -49,7 +76,8 @@ const OFFICE_GLASS = {sit: OFFICE_SIT_GLASS, file: OFFICE_SIT_GLASS, lampoff: OF
 const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138, 30, 5.5, 2.2], [148, 70, 6, 0.4],
   [186, 66, 4.5, 2.8], [204, 84, 7, 4.6], [226, 62, 5.5, 1.6], [244, 90, 6.5, 3.9]];
 const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
-  music: "", musicUntil: 0, rainTimer: 0, clip: "", clipTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
+  music: "", musicUntil: 0, rainTimer: 0, clips: {quiet: "", talk: ""}, clipTimers: {quiet: 0, talk: 0}, speechId: 0,
+  speechAt: 0, talkFrame: 0, talkTimer: 0, built: false, pictures: [], drawn: "", strip: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -153,37 +181,43 @@ function officeRain(pose, atOnce) {
   }, atOnce ? 0 : OFFICE_FADE_MS);
 }
 
-// The moving patch John should have now: his hands while he types, his mouth while words play on the speaker and he
-// sits at his desk; "" for none (other poses, the lamp off, the lite look)
-function officeClipNow(pose) {
-  // The first that applies
+// The moving patch for a pose, the quiet one or the talking one: its name, or "" if there's none (or in the lite look)
+function officeClipFor(pose, talks) {
+  // The lite look keeps John still
   if (wall.lite) {
     return "";
-  } else if (pose === "typing") {
-    return "typing";
-  } else if (pose === "sit" && live.speaking) {
-    return "talk";
   }
-  return "";
+  return Object.keys(OFFICE_CLIPS).find((name) => OFFICE_CLIPS[name].pose === pose &&
+    OFFICE_CLIPS[name].talks === talks) || "";
 }
 
-// Play one of John's moving patches ("" for none): whatever plays fades out, then the new one starts from its first
-// frame (which matches the still picture) and fades in, after the wait a pose's cross-fade needs
-function showOfficeClip(name, wait) {
+// Play one of John's moving patches of a kind ("quiet" or "talk"; "" for none): whatever plays of that kind fades out,
+// then the new one starts from its first frame (which matches the still picture) and fades in, after the wait a
+// pose's cross-fade needs (at once when there's nothing to wait for)
+function showOfficeClip(kind, name, wait) {
+  const names = Object.keys(OFFICE_CLIPS).filter((each) => OFFICE_CLIPS[each].talks === (kind === "talk"));
+  const fading = office.clips[kind] ? OFFICE_CLIP_FADE_MS : 0;
+
   // Already playing it
-  if (name === office.clip) {
+  if (name === office.clips[kind]) {
     return;
   }
-  office.clip = name;
-  clearTimeout(office.clipTimer);
+  office.clips[kind] = name;
+  clearTimeout(office.clipTimers[kind]);
 
-  // Every patch fades out first
-  for (const each of Object.keys(OFFICE_CLIPS)) {
+  // A talking patch starts from its first frame, where his mouth is closed
+  if (kind === "talk" && name) {
+    office.talkFrame = 0;
+    showOfficeTalkFrame();
+  }
+
+  // Every patch of the kind fades out first
+  for (const each of names) {
     document.getElementById(`officeClip-${each}`).style.opacity = "0";
   }
-  office.clipTimer = setTimeout(() => {
+  office.clipTimers[kind] = setTimeout(() => {
     // The faded ones stop; the wanted one starts and fades in
-    for (const each of Object.keys(OFFICE_CLIPS)) {
+    for (const each of names) {
       const patch = document.getElementById(`officeClip-${each}`);
       patch.classList.toggle("on", each === name);
 
@@ -193,7 +227,70 @@ function showOfficeClip(name, wait) {
         patch.style.opacity = "1";
       }
     }
-  }, Math.max(wait, OFFICE_CLIP_FADE_MS));
+  }, Math.max(wait, fading));
+}
+
+// Return true if John is in the middle of a phrase right now: words are playing, and this moment isn't in a pause
+// between them (a message that came without its timings counts as one long phrase)
+function officeSaying() {
+  const speech = live.speech || {id: 0, spans: []};
+
+  // Nothing is playing
+  if (!live.speaking) {
+    return false;
+  }
+
+  // A new message's clock starts when the wall first hears of it
+  if (speech.id !== office.speechId) {
+    Object.assign(office, {speechId: speech.id, speechAt: Date.now()});
+  }
+  const into = (Date.now() - office.speechAt) / 1000;
+  return !speech.spans.length || speech.spans.some(([start, end]) => into >= start - OFFICE_MOUTH_LEAD && into <= end);
+}
+
+// Put John's talking patch on the frame it's at: the sheet slides behind the patch's window
+function showOfficeTalkFrame() {
+  const patch = document.getElementById(`officeClip-${office.clips.talk}`);
+  const [, , width, height] = OFFICE_CLIPS[office.clips.talk].box;
+  patch.querySelector("img").style.transform = `translateX(-${(office.talkFrame % OFFICE_SHEET_ACROSS) * width}px)`;
+  patch.querySelector("div").style.transform =
+    `translateY(-${Math.floor(office.talkFrame / OFFICE_SHEET_ACROSS) * height}px)`;
+}
+
+// Return which way a talking patch steps in a pause, from the frame it's on: 0 once John's mouth is closed, or 1
+// (on) or -1 (back) toward the nearest frame where it is; a patch with no such frame just runs on
+function officeShutStep(shut, frame) {
+  // Look a frame further each way until one has his mouth closed
+  for (let away = 0; away <= shut.length / 2; away++) {
+    // The frame ahead wins a tie
+    if (shut[(frame + away) % shut.length] === "1") {
+      return Math.sign(away);
+    } else if (shut[(frame - away + shut.length) % shut.length] === "1") {
+      return -1;
+    }
+  }
+  return 1;
+}
+
+// Step John's talking patch, twelve times a second while words play: through a phrase it runs on, and in a pause it
+// goes to the nearest frame with his mouth closed and waits there. It stops itself when the words do.
+function officeTalkStep() {
+  const clip = OFFICE_CLIPS[office.clips.talk];
+
+  // The words are over
+  if (!live.speaking) {
+    clearInterval(office.talkTimer);
+    office.talkTimer = 0;
+    return;
+  }
+
+  // A patch that's up moves, unless he's pausing with his mouth closed
+  if (clip) {
+    const frames = clip.rows * OFFICE_SHEET_ACROSS;
+    const step = officeSaying() ? 1 : officeShutStep(OFFICE_SHUT[office.clips.talk], office.talkFrame);
+    office.talkFrame = (office.talkFrame + step + frames) % frames;
+    showOfficeTalkFrame();
+  }
 }
 
 // A moving patch's layers: a small window on the screen with a sheet of frames stepping behind it, across a row every
@@ -237,7 +334,7 @@ function buildOffice() {
     `<div class="ospot" data-office="${name}" style="left:${left}px;top:${top}px;width:${width}px;` +
     `height:${height}px"></div>`).join("");
   const clips = Object.entries(OFFICE_CLIPS).map(([name, clip]) =>
-    officeSheet(`officeClip-${name}`, "", `office-move-${name}`, clip)).join("");
+    officeSheet(`officeClip-${name}`, clip.talks ? " otalk" : "", `office-move-${name}`, clip)).join("");
   document.getElementById("office").innerHTML = '<div class="opose" id="officeBase"></div>' +
     `<div class="opose" id="officeTop"></div>${officeSheet("officeFan", " ofan on", "office-fan", OFFICE_FAN)}` +
     `${rain}${clips}<div class="osweep"></div>` +
@@ -313,9 +410,9 @@ function officeCabinet(closed) {
     `${rows || "<div>Nothing yet.</div>"}</div>`;
 }
 
-// Draw the office (every second and with each live update): John's pose and his moving patch, the lamp's dark, the
-// strip, and over the scene the phone's rings, the record, the papers and the tabs. The scene behind rests while it
-// shows, and the wall's cards come up over it.
+// Draw the office (every second and with each live update): John's pose and his moving patches (the talking one
+// while words play), the lamp's dark, the strip, and over the scene the phone's rings, the record, the papers and
+// the tabs. The scene behind rests while it shows, and the wall's cards come up over it.
 function drawOffice() {
   const holder = document.getElementById("office");
 
@@ -340,9 +437,15 @@ function drawOffice() {
   const info = officeData();
   const reading = officeReading(info.sessions);
   const pose = officePose();
-  const settled = pose === office.pose || !office.pose;  // no cross-fade to wait for
+  const wait = pose === office.pose || !office.pose ? 0 : OFFICE_FADE_MS;  // a cross-fade has to finish first
   showOfficePose(pose);
-  showOfficeClip(officeClipNow(pose), settled ? 0 : OFFICE_FADE_MS);
+  showOfficeClip("quiet", officeClipFor(pose, false), wait);
+  showOfficeClip("talk", live.speaking ? officeClipFor(pose, true) : "", wait);
+
+  // The talking patch steps while words play
+  if (live.speaking && !office.talkTimer) {
+    office.talkTimer = setInterval(officeTalkStep, OFFICE_FRAME_MS);
+  }
   document.getElementById("officeDim").style.opacity = office.lampOff && pose !== "lampoff" ? "0.45" : "0";
   document.getElementById("officeFlick").style.display = office.lampOff || pose === "lampoff" ? "none" : "";
   const strip = officeStrip();

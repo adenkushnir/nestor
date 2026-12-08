@@ -2,8 +2,9 @@
 # listening, thinking, talking, follow-up) for the edge glow and the hare's eyes, what's ringing (with its Stop and
 # Snooze card), the sleeping period (the night clock) with the first alarm, the timers counting down, a bigger screen
 # John was asked to open, his commands for the wall (anything a tap can do, and more), and what Claude Code is doing,
-# for John's office, with whether words are playing on the speaker (John's mouth moves there). The wall reports back
-# what it's showing, so John can see it; tweaks to the wall undo themselves, and his last action can be undone.
+# for John's office, with whether words are playing on the speaker and when in the message they come (John's mouth
+# moves there, and rests in the pauses). The wall reports back what it's showing, so John can see it; tweaks to the
+# wall undo themselves, and his last action can be undone.
 import datetime
 import os
 import threading
@@ -226,7 +227,7 @@ def live_state(announcer, now=None):
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
             "big": big_request, "commands": commands, "tweaks": tweaks(now), "office": office.office_state(now),
-            "speaking": announcer.words_playing}
+            "speaking": announcer.words_playing, "speech": announcer.words}
 # The feed hears about every change to the timers and the ringing, and to John's office
 timers.listeners.append(poke)
 office.listeners.append(poke)

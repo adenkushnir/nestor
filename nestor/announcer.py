@@ -81,7 +81,8 @@ class Announcer:
         self.jobs = queue.Queue()
         self.playing = False  # True while a batch is being played
         self.speaking = False  # True while a batch with words in it (not just John's tones) is being played
-        self.words_playing = False  # True from the moment words are sent to the speaker until their batch ends
+        self.words_playing = False  # True from the moment a message's sound starts until its batch ends
+        self.words = {"id": 0, "spans": []}  # The last message that started: its number, and when in it words come
         self.listeners = []  # Called (with nothing) when words start or stop playing: the wall moves John's mouth
         threading.Thread(target=self.run, name="announcer", daemon=True).start()
         threading.Thread(target=self.release_held, name="quiet-hours", daemon=True).start()
@@ -110,11 +111,16 @@ class Announcer:
     def busy(self):
         return self.playing or not self.jobs.empty()
 
-    # Note that words started or stopped playing on the speaker, and tell whoever listens
-    def set_words_playing(self, playing):
-        # Only a change is passed on
-        if playing != self.words_playing:
+    # Note that a message's words started playing on the speaker (spans: when in it they're spoken, [[start, end],
+    # ...] in seconds) or that the words stopped, and tell whoever listens
+    def set_words_playing(self, playing, spans=None):
+        # Every new message is news; stopping only when something was playing
+        if playing or self.words_playing:
             self.words_playing = playing
+
+            # A message that starts gets the next number
+            if playing:
+                self.words = {"id": self.words["id"] + 1, "spans": spans or []}
 
             # Each listener hears about it
             for listener in self.listeners:
@@ -255,8 +261,9 @@ class Announcer:
                                                         expected_seconds=item["seconds"])
                 else:
                     log.info("Speaking: %s", item["text"])
-                    self.set_words_playing(True)
-                    result = self.speaker.play_and_wait(self.media_url(item["speech"]), "audio/mpeg")
+                    spans = tts.speech_spans(item["speech"])
+                    result = self.speaker.play_and_wait(self.media_url(item["speech"]), "audio/mpeg",
+                                                        on_start=lambda: self.set_words_playing(True, spans))
 
                 # Once John cuts in, the rest of the batch is skipped
                 if result == "interrupted":

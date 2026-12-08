@@ -107,8 +107,9 @@ class Speaker:
 
     # Play one audio URL and block until it has finished (or a timeout passes). expected_seconds is for clips the
     # speaker never reports as finished (Google Home Speaker hangs ~30 s after WAV files): done once that long played.
-    # Returns "done", or "interrupted" if interrupt() cut it short.
-    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180):
+    # Returns "done", or "interrupted" if interrupt() cut it short. on_start is called (with nothing) the moment the
+    # sound itself starts.
+    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180, on_start=None):
         # A unique query string means the status for this play can't be mixed up with an earlier one
         self.play_counter += 1
         unique_url = f"{url}?play={int(time.time())}-{self.play_counter}"
@@ -124,6 +125,11 @@ class Speaker:
             media_status = media.status
             is_this_media = media_status.content_id == unique_url
             player_state = media_status.player_state
+
+            # Whoever asked hears the moment the sound starts (loading it doesn't count), once
+            if on_start and is_this_media and player_state == MEDIA_PLAYER_STATE_PLAYING:
+                on_start()
+                on_start = None
 
             # Note when playback begins, stop early if interrupted, and stop waiting once it is over
             if self.interrupted.is_set():

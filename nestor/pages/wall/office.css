@@ -38,6 +38,8 @@
 .osheet.ofan { opacity: 1; }
 .osheet div { will-change: transform; animation: osheetdown 8s steps(8) infinite; }
 .osheet img { display: block; max-width: none; will-change: transform; animation: osheetacross 1s steps(12) infinite; }
+.osheet.otalk { transition: opacity 0.15s; }
+.osheet.otalk div, .osheet.otalk img { animation: none; }
 .lite .orain, .lite .osweep, .lite .oflick, .lite .otune, .lite .osheet { display: none; }
 .lite .odisc { animation: none; }
 .odim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; pointer-events: none; }
