@@ -158,7 +158,9 @@ said twice), while John and direct commands work. Set `john: false` on the PC me
 
 **GitHub alerts** use the GitHub CLI's login: `apt install gh`, then `gh auth login` as your account on the board.
 
-**Updating:** `cd ~/nestor && git pull && sudo systemctl restart nestor` (the screen page reloads by itself).
+**Updating:** `cd ~/nestor && git pull && sudo systemctl restart nestor` (the screen page reloads by itself). When a
+release adds a Python package, run `.venv/bin/pip install -r board/requirements-board.txt` before the restart (not
+`requirements.txt`, which is the PC's list and has packages that don't exist for the board).
 
 ## Things to know
 
