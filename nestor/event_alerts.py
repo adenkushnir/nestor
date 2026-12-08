@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from nestor import health
 from nestor import datebook
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
@@ -56,6 +57,7 @@ class EventAlerts:
         self.announcer = announcer
         self.minutes = int(settings.get("event_heads_up_minutes", 10))
         self.class_names = settings.get("class_names")
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="event-alerts", daemon=True).start()
 
     # Background loop: speak the heads-ups that came due since the last check
@@ -64,7 +66,7 @@ class EventAlerts:
         last_check = max(read_last_check() or oldest_allowed, oldest_allowed)
 
         # Runs for the life of the program; a failed check is logged and retried
-        while True:
+        while not self.stopped:
             now = datetime.datetime.now()
 
             # Report problems but keep checking
@@ -72,8 +74,10 @@ class EventAlerts:
                 self.speak_due(last_check, now)
                 write_last_check(now)
                 last_check = now
+                health.worked("events")
             except Exception as error:
                 log.error("Event heads-up check failed: %s", error)
+                health.failed("events", error)
             time.sleep(CHECK_SECONDS)
 
     # Speak each heads-up between the last check and now, if the phone is home (nobody needs one in an empty house)

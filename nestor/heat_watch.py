@@ -4,6 +4,7 @@ import datetime
 import logging
 import threading
 import time
+from nestor import health
 from nestor.wall import chip_temperature
 CHECK_SECONDS = 60
 LOG_EVERY_SECONDS = 600
@@ -20,6 +21,7 @@ class HeatWatcher:
         self.warn_at = int(settings.get("heat_warning", WARN_CELSIUS))
         self.warned = False
         self.hottest = None  # The hottest reading since the last log note
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="heat-watch", daemon=True).start()
 
     # Read the temperature every minute
@@ -27,7 +29,7 @@ class HeatWatcher:
         last_note = 0.0
 
         # For the life of the service
-        while True:
+        while not self.stopped:
             celsius = chip_temperature()
 
             # A PC has no chip temperature to watch
@@ -41,6 +43,7 @@ class HeatWatcher:
                 last_note = time.time()
                 self.hottest = None
             self.check(celsius)
+            health.worked("heat", f"{celsius} °C")
             time.sleep(CHECK_SECONDS)
 
     # Warn once when it gets too hot, and get ready to warn again once it has cooled down

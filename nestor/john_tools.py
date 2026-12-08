@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import anthropic
+from nestor import repair
 from nestor import datebook
 from nestor import campus_buses
 from nestor import govee
@@ -270,7 +271,7 @@ def tool_definitions():
     ]
 
 # The tools Claude Code and Claude Desktop get through the connector: John's, without his memory (it stays John's),
-# plus speaking on the speaker and the home's status
+# plus speaking on the speaker, the home's status and the repair tools
 def connector_tool_definitions():
     tools = [tool for tool in tool_definitions() if tool["name"] not in ("remember", "forget")]
     return tools + [
@@ -317,6 +318,46 @@ def connector_tool_definitions():
         tool("switch_john_rule", "Turn one of John's rules on or off without deleting it.",
              {"id": {"type": "integer"}, "on": {"type": "boolean"}}),
         tool("remove_john_rule", "Delete one of John's rules.", {"id": {"type": "integer"}}),
+    ] + repair_tool_definitions()
+
+# Claude's repair tools (the Claude app only, through the connector; never John's, whose own list has to stay small):
+# see what's broken in Nestor and fix it. None is strict: Nestor checks their inputs itself.
+def repair_tool_definitions():
+    part = "; empty otherwise"
+    return [
+        tool("health", "START HERE whenever something in Nestor seems wrong, missing or out of date (no weather, an "
+             "empty card, no alerts, John not answering, an old calendar). One call shows every background job and "
+             "data feed (" + ", ".join(repair.FEEDS) + "): its state (ok, stale, broken or off), its last success, "
+             "its last error with the message, and its next run, broken ones first. Then call logs for the reason, "
+             "refresh or restart to fix it, and health again to confirm.",
+             {"component": {"type": "string", "description": "One job or feed to look at; empty for all of them"}},
+             strict=False),
+        tool("logs", "After health: the last lines of Nestor's own log, to see WHY something is broken. Filter by "
+             "component (a job or feed's name from health) and by level; secrets (keys, tokens, passwords) are "
+             "always hidden.",
+             {"lines": {"type": "integer", "description": "How many, 1 to 200; 0 for the usual 50"},
+              "component": {"type": "string", "description": "A job or feed's name, like weather or john; empty for "
+                                                             "the whole log"},
+              "level": {"type": "string", "enum": [""] + list(repair.LEVELS),
+                        "description": "The least serious level to show, e.g. warning for warnings and errors; empty "
+                                       "for everything"}}, strict=False),
+        tool("refresh", "After health and logs: run one feed or job right now, without waiting for its next turn, "
+             "and get its result or its error in plain words. Try it before restart. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_REFRESH)}}, strict=False),
+        tool("restart", "When refresh didn't fix it: restart one part of Nestor (it reads config.yaml and .env "
+             "again, so a fixed setting or key takes effect), or the whole service (component: service; only where "
+             "the board's service starts it again, and John needs a minute or two to come back). Says how the part "
+             "is afterwards; after a restart of the service, call health to confirm it came back. Ask the user "
+             "before restarting the whole service. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_RESTART)}}, strict=False),
+        tool("config_check", "Which settings, API keys and sign-ins Nestor has, which are missing, the wrong shape, "
+             "or were refused the last time they were used. Never shows a value. Use it when health or logs point at "
+             "a key, a sign-in or a setting."),
+        tool("clear_cache", "Clear the kept data of one feed so it's fetched fresh (weather: forecasts and looked-up "
+             "places; buses: the Rutgers timetable; trains: the station list and kept boards; cards: downloaded "
+             "pictures; speech: generated audio). Use it when a feed keeps showing wrong or old data after a "
+             "refresh. Never touches settings, keys, sign-ins or the user's own data. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_CLEAR)}}, strict=False),
     ]
 
 # Cut a tool result to a sensible size for one answer
@@ -469,6 +510,8 @@ class JohnTools:
             return json.dumps({"voice": radio_voice.style(), "said": self.announcer.alert(line, "claude")})
         elif name == "home_status":
             return self.context(datetime.datetime.now(), first_turn=False)
+        elif name in ("health", "logs", "refresh", "restart", "config_check", "clear_cache"):
+            return repair.run(name, arguments)
         elif name == "remember":
             return json.dumps({"remembered": memory.remember(arguments["fact"])})
         elif name == "forget":

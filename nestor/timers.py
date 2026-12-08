@@ -9,6 +9,7 @@ import os
 import threading
 import time
 import uuid
+from nestor import health
 from nestor import routines
 from nestor.config import DATA_DIR
 from nestor.reminders import parse_days
@@ -163,6 +164,7 @@ class TimerScheduler:
         self.volume = float(settings.get("alarm_volume", 0.75))
         self.paused = threading.Event()  # Set while John is talking, so the ringing waits
         scheduler = self
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="timers", daemon=True).start()
 
     # Background loop: ring what came due since the last check, and clear finished one-offs
@@ -171,7 +173,7 @@ class TimerScheduler:
         last_check = max(read_last_check() or oldest_allowed, oldest_allowed)
 
         # Runs for the life of the program; a failed check is logged and retried
-        while True:
+        while not self.stopped:
             now = datetime.datetime.now()
 
             # Report problems but keep checking
@@ -179,6 +181,7 @@ class TimerScheduler:
                 due = due_items(last_check, now)
                 write_json(STATE_PATH, {"last_check": now.isoformat(timespec="seconds")})
                 last_check = now
+                health.worked("timers")
 
                 # Ring each due item in turn, then forget the one-offs
                 for item in due:
@@ -189,6 +192,7 @@ class TimerScheduler:
                         cancel(item["id"])
             except Exception as error:
                 log.error("Timer check failed: %s", error)
+                health.failed("timers", error)
             time.sleep(CHECK_SECONDS)
 
     # Ring one item in bursts until it's stopped or snoozed, or its time runs out

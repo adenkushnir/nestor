@@ -538,7 +538,23 @@ connector the Claude app starts by itself. A chat can then:
   (the previews stay in that chat). When the kit can't draw something, Claude asks before writing custom code, every
   time; custom code works at any size, is boxed in on the wall with no internet of its own, and gets the card's
   values, their history over the last week and its size from Nestor, with new values handed to it as they come
-  while it keeps running.
+  while it keeps running;
+- see what's broken and fix it, with the repair tools:
+  - `health`: every background job and data feed (weather, Datebook and its calendar, trains, Rutgers buses, music,
+    GitHub alerts, reminders, heads-ups, timers, wall cards, the board's heat, lights, Hey John, the speaker, the
+    wall) with its state, last success, last error and next run, like "weather: BROKEN. Last success Dec 7 6:00 AM.
+    Last error Dec 8 6:00 AM: 503 Service Unavailable from Open-Meteo";
+  - `logs`: the last lines of Nestor's log (`data/logs/nestor.log`), by job and by level, with keys, tokens and
+    passwords hidden;
+  - `refresh`: run a feed now (weather, trains, buses, music, GitHub, cards) and get its result or its error;
+  - `restart`: start one part again, reading `config.yaml` and `.env` afresh, or the whole service (only where the
+    board's service starts Nestor again; the chat waits and shows its health once it's back);
+  - `config_check`: which settings, keys and sign-ins are there, missing or were refused, never their values;
+  - `clear_cache`: drop one feed's kept data (weather, buses, trains, cards, speech) so it's fetched fresh.
+
+  They only touch Nestor's own parts and its `data/` and `cache/` folders: no shell commands, no other files, no
+  secrets read out. Every fix is noted in `data/logs/repairs.log` and in the recent alerts ("Claude ran refresh on
+  weather"). John doesn't have these tools.
 
 John's memory stays John's: chats can't read or change it. The connector passes every call to Nestor's web API, so
 Nestor has to be running.
@@ -583,7 +599,7 @@ it. Everything is JSON.
 | `GET /music` | What's playing on Spotify: track, artists, album, album art URL, progress and device |
 | `GET /spotify/login` | Sign Nestor in to Spotify (open it in a browser on the PC) |
 | `GET /tools`, `POST /tools/<name>` | The connector's tools, and running one (body: its input) |
-| `GET /health` | Is Nestor running, and which speaker |
+| `GET /health` | Is Nestor running, which speaker, and since when |
 | `GET /screen` | The wall display's page (shown full-screen on the Tinker Board's 7-inch screen) |
 | `GET /wall/live` | The wall's live feed (Server-Sent Events): John's state, what's ringing, the sleeping period, the first alarm, timers and a bigger screen John opened |
 | `GET /wall/state` | Everything the wall shows: weather and sun times, the next event, Later today, list counts, trains, now playing and men's foil |

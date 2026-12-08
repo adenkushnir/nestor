@@ -3,6 +3,7 @@
 import argparse
 import logging
 import time
+from nestor import repair
 from nestor.config import load_config
 from nestor.datebook import PAIRING_MINUTES
 from nestor.datebook import new_pairing_code
@@ -17,7 +18,7 @@ def main():
     parser.add_argument("--pair", action="store_true", help="make a code to pair the Datebook phone app and exit")
     parser.add_argument("--mic-test", action="store_true", help="show the microphone's levels for Hey John and exit")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format=repair.LOG_FORMAT)
 
     # Listing, pairing and the microphone test don't need the service
     if args.list_speakers:
@@ -32,6 +33,7 @@ def main():
         mic_test(load_config())
         return
     settings = load_config()
+    repair.start_logging()
 
     # The laptop demo starts its own clock and made-up sources before anything else runs
     if settings.get("demo"):

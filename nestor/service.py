@@ -3,6 +3,7 @@ import logging
 import socket
 import threading
 from werkzeug.serving import make_server
+from nestor import repair
 from nestor import tts
 from nestor.announcer import Announcer
 from nestor.config import load_secrets
@@ -54,6 +55,7 @@ class Service:
         self.web_thread.start()
         log.info("Web server on %s", base_url)
         self.advertiser = None
+        repair.parts["service"] = self
         trial = watchers and settings.get("trial", False)
         scheduled = watchers and not trial
 
@@ -73,10 +75,10 @@ class Service:
         # Reminders, event heads-ups, timers and alarms only run in the full service, so a quick speak.py never speaks
         # them twice (nor a trial copy)
         if scheduled:
-            ReminderScheduler(self.announcer, settings)
-            EventAlerts(self.announcer, settings)
-            TimerScheduler(self.announcer, settings)
-            CardScheduler(self.announcer, settings)
+            repair.parts.update(reminders=ReminderScheduler(self.announcer, settings),
+                                events=EventAlerts(self.announcer, settings),
+                                timers=TimerScheduler(self.announcer, settings),
+                                cards=CardScheduler(self.announcer, settings))
 
         # Govee lights, if any answer on the Wi-Fi (their port can only be used by one program at a time)
         if watchers and settings.get("govee", True):
@@ -94,11 +96,15 @@ class Service:
 
         # GitHub alerts can be turned off in config.yaml
         if scheduled and settings.get("github_watch", True):
-            GitHubWatcher(self.announcer, settings)
+            repair.parts["github"] = GitHubWatcher(self.announcer, settings)
 
         # The board's temperature is watched in the full service (on a PC there's none, and the watcher stops)
         if watchers:
-            HeatWatcher(self.announcer, settings)
+            repair.parts["heat"] = HeatWatcher(self.announcer, settings)
+
+        # A Nestor that follows a restart Claude asked for notes that it's back
+        if watchers:
+            repair.back_from_restart()
 
         # Hey John runs in the full service; he loads in the background, as his libraries take a while
         if watchers and settings.get("john", True):

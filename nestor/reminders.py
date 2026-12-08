@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 import yaml
+from nestor import health
 from nestor.config import DATA_DIR
 from nestor.config import PROJECT_DIR
 from nestor.storage import read_json
@@ -154,6 +155,7 @@ class ReminderScheduler:
     def __init__(self, announcer, settings):
         self.announcer = announcer
         self.heads_up = datetime.timedelta(minutes=float(settings.get("reminder_heads_up_minutes", 15)))
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="reminders", daemon=True).start()
 
     # Background loop: speak what came due since the last check, and clear one-offs that are over
@@ -162,7 +164,7 @@ class ReminderScheduler:
         last_check = max(read_last_check() or oldest_allowed, oldest_allowed)
 
         # Runs for the life of the program; a failed check is logged and retried
-        while True:
+        while not self.stopped:
             now = datetime.datetime.now()
 
             # Report problems but keep checking
@@ -171,8 +173,10 @@ class ReminderScheduler:
                 self.clear_finished(now)
                 write_last_check(now)
                 last_check = now
+                health.worked("reminders")
             except Exception as error:
                 log.error("Reminder check failed: %s", error)
+                health.failed("reminders", error)
             time.sleep(CHECK_SECONDS)
 
     # Speak each reminder moment between the last check and now

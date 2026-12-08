@@ -18,6 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from nestor import health
 from nestor import campus_buses
 from nestor import datebook
 from nestor import john_rules
@@ -1241,6 +1242,7 @@ class CardScheduler:
         self.unit = settings.get("temperature_unit", "fahrenheit")
         self.waiting = []  # plan cards held over the night: names
         self.cleared = None
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="wall-cards", daemon=True).start()
 
     # The soft chime on the speaker
@@ -1278,12 +1280,14 @@ class CardScheduler:
     # Refresh, pop and clear, every 30 seconds
     def run(self):
         # Runs as long as Nestor does
-        while True:
+        while not self.stopped:
             # A failing round is logged and the loop goes on
             try:
                 self.round(datetime.datetime.now())
+                health.worked("cards")
             except Exception as error:
                 log.warning("Card round failed: %s", error)
+                health.failed("cards", error)
             time.sleep(LOOP_SECONDS)
 
     # One round: refresh what's up, pop what's due, and clear unused cards once a day
