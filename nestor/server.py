@@ -458,8 +458,9 @@ def create_app(announcer, settings):
         return line
 
     # What a Claude Code session is doing, from its hook on the PC (or the office's test page): {"session": "...",
-    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "..."}; John says the news out
-    # loud (Claude just started needing you, or just finished); answers the office's state
+    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "...", "min_seconds": 60}; John
+    # says the news out loud (Claude just started needing you, or just finished a turn of at least min_seconds, when
+    # that's given); answers the office's state
     @app.post("/office/session")
     def office_session():
         body, error = read_body()
@@ -468,11 +469,12 @@ def create_app(announcer, settings):
         if error:
             return error
 
-        # An unknown state or a missing session id is explained
+        # An unknown state, a missing session id or a shortest turn that isn't a number is explained
         try:
+            shortest = body.get("min_seconds")
             news = office.set_session(body.get("session"), body.get("project"), str(body.get("state") or ""),
-                                      body.get("question"))
-        except ValueError as problem:
+                                      body.get("question"), None if shortest is None else float(shortest))
+        except (TypeError, ValueError) as problem:
             return jsonify(error=str(problem)), 400
         john_says(news)
         return jsonify(office.office_state())

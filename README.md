@@ -104,19 +104,31 @@ alias tell='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/te
 
 ### Claude Code
 
-`hooks/claude_code.py` makes the speaker say "Claude finished in Red Piste after 4 minutes" when a Claude Code reply took
-longer than `claude_min_minutes` (1 by default). Shorter replies stay silent. Add it to `~/.claude/settings.json`:
+`hooks/claude_code.py` tells [John's office](#the-wall-display) on the wall what each Claude Code session is doing: a
+tab shows it working and John types, his phone rings when Claude asks you a question or waits for you to allow
+something, and when a reply that took longer than `claude_min_minutes` (1 by default) is done John says so on the
+speaker ("Claude wrapped up Red Piste boss. Took 4 minutes."). Shorter replies finish without a word. Once Claude has
+worked for a minute, or as soon as it needs you, the office opens on the wall by itself, and it goes back to the wall a
+minute after every session is done (an office you opened or closed yourself is left alone). Add the hook to
+`~/.claude/settings.json`:
 
 ```json
 {
   "hooks": {
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}]
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Notification": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}]
   }
 }
 ```
 
-The hook prints nothing and always succeeds, so it never gets in Claude Code's way, even when Nestor isn't running.
+The hook runs in the background (about a third of a second of Python after each tool Claude uses). A reply you stop
+by hand sends no event, so its tab leaves about a minute later; and after you allow a command, the phone keeps ringing
+until that command has finished. The hook prints nothing and always succeeds, so it never gets in Claude Code's way,
+even when Nestor isn't running.
 
 ### GitHub
 
@@ -461,7 +473,8 @@ restarted (after an update, say) the page loads itself again, so it's never left
   is open show over it, where the wall would put them. The office steps aside for anything that rings and for a
   bigger screen, and the night clock takes over at bedtime. The garden scene rests while it's open, and the lite look
   swaps the pictures without fading and keeps the room still. Sessions come
-  in through `POST /office/session`; `/screen/office-test.html` has buttons that pretend to be Claude Code.
+  in through `POST /office/session` from the [Claude Code hook](#claude-code) on the PC, which also opens the office
+  by itself; `/screen/office-test.html` has buttons that pretend to be Claude Code.
 - **Crossing things off:** "cross off the phone bill", "I handed in the lab report", "add milk to my to-do list",
   "remind me to return the book Friday" (a to-do with a day). It happens at once: crossed-off things stay struck
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.

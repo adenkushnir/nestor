@@ -19,7 +19,9 @@ const OFFICE_SHEET_ACROSS = 12;  // A sheet of frames has this many across, and 
 const OFFICE_FRAME_MS = 1000 / OFFICE_SHEET_ACROSS;  // While words play, John's talking patch steps this often
 const OFFICE_MOUTH_LEAD = 0.1;  // His mouth opens this many seconds before a phrase's first word
 const OFFICE_TURN_FIRST_MS = 5000;  // A patch that plays only now and then first plays this long into its pose,
-const OFFICE_TURN_WAIT_MS = 52000;  // and then waits this long between plays
+const OFFICE_TURN_WAIT_MS = 52000;
+const OFFICE_OPEN_AFTER_MS = 60000;  // Claude has worked this long before the office opens by itself
+const OFFICE_CLOSE_AFTER_MS = 60000;  // An office that opened by itself stays this long after Claude's work is over  // and then waits this long between plays
 // John's moving patches: for each, the pose it plays over, whether he talks in it (a quiet patch plays all the time in
 // its pose, a talking one over it while words play), the sheet's rows of frames (a row a second) and its box on the
 // screen (left, top, width, height). One marked nowAndThen plays once through and then waits, so John sits still
@@ -83,7 +85,7 @@ const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138,
 const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
   music: "", musicUntil: 0, rainTimer: 0, clips: {quiet: "", talk: ""}, clipTimers: {quiet: 0, talk: 0}, speechId: 0,
   speechAt: 0, talkFrame: 0, talkTimer: 0, turnTimer: 0, turnPlaying: false, built: false, pictures: [], drawn: "",
-  strip: ""};
+  strip: "", auto: false, offered: false, idleAt: 0};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -122,6 +124,38 @@ function officePose() {
     return "typing";
   }
   return office.lampOff ? "lampoff" : "sit";
+}
+
+// Open the office by itself when Claude's work calls for it (a session that needs you, or one that has worked for a
+// minute), once for each stretch of work, so an office closed by hand stays closed; and go back to the wall a minute
+// after the work is over, but only from an office that opened by itself
+function officeByItself() {
+  const sessions = officeData().sessions;
+  const active = sessions.some((session) => session.state !== "done");
+  const wanted = sessions.some((session) => session.state === "needs" || (session.state === "working" &&
+    Date.now() - new Date(session.started) >= OFFICE_OPEN_AFTER_MS));
+
+  // A stretch of work that's over lets the next one open the office again; one that calls for it opens it once
+  if (!active) {
+    office.offered = false;
+  } else if (wanted && !office.offered) {
+    office.offered = true;
+
+    // Not over the night clock, and not when it's open already
+    if (!office.open && !nightShowing()) {
+      openOffice();
+      office.auto = true;
+    }
+  }
+
+  // The wait to leave runs only while an office that opened by itself has no work left
+  if (active || !office.open || !office.auto) {
+    office.idleAt = 0;
+  } else if (!office.idleAt) {
+    office.idleAt = Date.now();
+  } else if (Date.now() - office.idleAt >= OFFICE_CLOSE_AFTER_MS) {
+    office.open = false;
+  }
 }
 
 // Return true if the office is on screen: open, with nothing it steps aside for (a ring, a bigger screen)
@@ -456,6 +490,7 @@ function officeCabinet(closed) {
 // the tabs. The scene behind rests while it shows, and the wall's cards come up over it.
 function drawOffice() {
   const holder = document.getElementById("office");
+  officeByItself();
 
   // The night clock takes over: the office closes under it
   if (office.open && nightShowing()) {
@@ -514,7 +549,7 @@ function openOffice() {
     closeBig();
   }
   Object.assign(office, {open: true, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0,
-    openedAt: Date.now()});
+    openedAt: Date.now(), auto: false});
   drawOffice();
 }
 

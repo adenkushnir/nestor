@@ -29,9 +29,9 @@ def clock_text(moment):
     return f"{moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
 
 # Note what a Claude Code session is doing: "working", "needs" (it asked something: question), "done" or "gone" (the
-# session closed). Returns John's line about it when it's news (Claude just started needing you, or just finished),
-# otherwise "".
-def set_session(session_id, project, state, question="", now=None):
+# session closed). Returns John's line about it when it's news (Claude just started needing you, or just finished a
+# turn that took at least min_seconds, when that's given), otherwise "".
+def set_session(session_id, project, state, question="", min_seconds=None, now=None):
     now = now or datetime.datetime.now()
     news = ""
     stamp = now.isoformat(timespec="seconds")
@@ -68,7 +68,11 @@ def set_session(session_id, project, state, question="", now=None):
         if finished:
             closed[:] = [{"project": project, "at": stamp}] + [item for item in closed if item["project"] != project]
             turn_start = datetime.datetime.fromisoformat(before["started"]) if before else now
-            news = office_lines.news_line("done", project, (now - turn_start).total_seconds())
+            took = (now - turn_start).total_seconds()
+
+            # A quick turn you were watching ends without a word
+            if min_seconds is None or took >= min_seconds:
+                news = office_lines.news_line("done", project, took)
         elif state == "needs" and (not before or before["state"] != "needs"):
             news = office_lines.news_line("needs", project)
     changed()
