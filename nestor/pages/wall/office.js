@@ -37,7 +37,8 @@ const OFFICE_CLIPS = {
   rain: {pose: "rain", talks: false, rows: 8, box: [307, 84, 182, 238]},
   raintalk: {pose: "rain", talks: true, rows: 8, box: [309, 87, 196, 134]},
   dozing: {pose: "dozing", talks: false, rows: 8, box: [285, 92, 206, 232]},
-  dozingtalk: {pose: "dozing", talks: true, rows: 7, box: [291, 115, 204, 210]}};
+  dozingtalk: {pose: "dozing", talks: true, rows: 7, box: [291, 115, 204, 210]},
+  lampofftalk: {pose: "lampoff", talks: true, rows: 8, box: [308, 85, 182, 226]}};
 // For each talking patch, its frames in order: 1 where John's mouth is closed (he waits on one in a pause), 0 where
 // it's open. In the rain he has his back to you, so any frame will do; typing, his mouth can't be followed.
 const OFFICE_SHUT = {
@@ -47,7 +48,8 @@ const OFFICE_SHUT = {
   filetalk: "100100111000001110001001001111110011011000110101100111110011111101001000110000111111",
   feettalk: "111100000000011110110000010010111110000001111011111000110100111110000110001000011111",
   raintalk: "1".repeat(96),
-  dozingtalk: "111111000011011001110010110000001111111010001100110110110011111110110110011001111111"};
+  dozingtalk: "111111000011011001110010110000001111111010001100110110110011111110110110011001111111",
+  lampofftalk: "110010000000011010110010111111001000100000110100110011001001111100101100011111111000100110000111"};
 const OFFICE_FAN = {rows: 8, box: [290, 16, 220, 50]};  // The ceiling fan's patch, the same in every pose
 // Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
