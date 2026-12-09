@@ -22,16 +22,14 @@
 .oflick { position: absolute; left: 96px; top: 65px; width: 360px; height: 360px; border-radius: 50%; opacity: 0;
   pointer-events: none; background: radial-gradient(circle, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0) 68%);
   animation: oflick 23s linear infinite; }
-.odisc { position: absolute; left: 612px; top: 203px; width: 36px; height: 36px; border-radius: 50%;
+.odisc { position: absolute; left: 605px; top: 192px; width: 50px; height: 50px; border-radius: 50%;
   pointer-events: none; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.7); animation: ospin 1.8s steps(24) infinite;
   background: conic-gradient(#0b0b0c 0 40deg, #3a3a3e 60deg, #0b0b0c 90deg 220deg, #34343a 245deg, #0b0b0c 270deg); }
-.odisc::after { content: ""; position: absolute; left: 12px; top: 12px; width: 12px; height: 12px; border-radius: 50%;
-  background: radial-gradient(circle, #0b0b0c 0 1.5px, #ffd696 2px); }
+.odisc i { position: absolute; left: 13px; top: 13px; width: 24px; height: 24px; border-radius: 50%;
+  background: #ffd696 center / cover; filter: saturate(0.75) brightness(0.82); }
+.odisc::after { content: ""; position: absolute; left: 23px; top: 23px; width: 4px; height: 4px; border-radius: 50%;
+  background: #0b0b0c; }
 .odisc.still { opacity: 0.55; animation: none; }
-.otune { position: absolute; left: 640px; top: 236px; opacity: 0; pointer-events: none; color: #ffd696;
-  font-size: 17px; font-style: normal; text-shadow: 0 1px 3px #000; animation: otune 3.2s steps(32) infinite; }
-.otune.second { left: 626px; animation-delay: -1.1s; }
-.otune.third { left: 650px; animation-delay: -2.2s; }
 .osheet { position: absolute; overflow: hidden; display: none; opacity: 0; pointer-events: none;
   transition: opacity 0.4s; }
 .osheet.on { display: block; }
@@ -40,7 +38,7 @@
 .osheet img { display: block; max-width: none; will-change: transform; animation: osheetacross 1s steps(12) infinite; }
 .osheet.otalk { transition: opacity 0.15s; }
 .osheet.otalk div, .osheet.otalk img { animation: none; }
-.lite .orain, .lite .osweep, .lite .oflick, .lite .otune, .lite .osheet { display: none; }
+.lite .orain, .lite .osweep, .lite .oflick, .lite .osheet { display: none; }
 .lite .odisc { animation: none; }
 .odim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; pointer-events: none; }
 .ospot { position: absolute; }
@@ -86,7 +84,5 @@
 @keyframes ospin { to { transform: rotate(360deg); } }
 @keyframes osheetacross { to { transform: translateX(var(--oacross)); } }
 @keyframes osheetdown { to { transform: translateY(var(--odown)); } }
-@keyframes otune { 0% { transform: translate(0, 0) rotate(-8deg); opacity: 0; } 15% { opacity: 0.9; }
-  100% { transform: translate(-14px, -44px) rotate(10deg); opacity: 0; } }
 @keyframes oring { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(1.25); opacity: 0; } }
 @keyframes oflare { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.6); } }

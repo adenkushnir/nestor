@@ -456,25 +456,25 @@ restarted (after an update, say) the page loads itself again, so it's never left
   when it helps an answer. Tap ⇄ in the Trains screen's title to flip it, or in the rail card's title to open it
   flipped.
 - **John's office:** tap the hare, or ask John ("show me your office"), and the wall becomes his noir office on a
-  rainy night: John at his desk in his trench coat, with a slim strip on top for the time, the weather, running
-  timers and your next plan. It shows what Claude Code is doing on the PC: a tab along the bottom for each session
-  (working, needs you, done), John typing while Claude works, and his phone ringing with his eyes flaring when Claude
-  asks you something; tap the phone or that tab and he picks up and reads the question out while a paper shows it
-  (you answer on the PC). John says Claude's news out loud as it happens ("Phone's for you boss", "Nestor's done sir")
-  and answers taps the same way, with nothing written on the screen: tap him for a status report, a tab for a line
-  about that session, the lamp to switch it off, and the radio for a random line from his station. Tap the record
-  player to pause Spotify or carry on where it left off: a record spins over it and the strip names the song while
-  music plays. The filing cabinet shows what Claude finished today, and the door leaves. Rain runs down the window,
-  a passing car's lights sweep the wall now and then, the lamp flickers and the ceiling fan turns. John moves
-  in every pose but the dark one, where he sits still until he speaks (at his desk he sighs and glances aside
-  about once a minute; he types, turns a page, watches the rain, dozes) and talks in every pose when he speaks,
-  his mouth closing in the pauses between his phrases (patches cut from short video clips, laid over the still
-  pictures; Nestor notes when each word is spoken as it makes the speech). Cards you ask John for while the office
-  is open show over it, where the wall would put them. The office steps aside for anything that rings and for a
-  bigger screen, and the night clock takes over at bedtime. The garden scene rests while it's open, and the lite look
-  swaps the pictures without fading and keeps the room still. Sessions come
-  in through `POST /office/session` from the [Claude Code hook](#claude-code) on the PC, which also opens the office
-  by itself; `/screen/office-test.html` has buttons that pretend to be Claude Code.
+  rainy night: John at his desk in his trench coat, with a slim strip on top for the time, the weather, running timers
+  and your next plan. It shows what Claude Code is doing on the PC: a tab along the bottom for each session (working,
+  needs you, done), John typing while Claude works, and his phone ringing with his eyes flaring when Claude asks you
+  something; tap the phone or that tab and he picks up and reads the question out while a paper shows it (you answer
+  on the PC). John says Claude's news out loud as it happens ("Phone's for you boss", "Nestor's done sir") and answers
+  taps the same way, with nothing written on the screen: tap him for a status report, a tab for a line about that
+  session, the lamp to switch it off, and the radio for a random line from his station. Tap the record player to pause
+  Spotify or carry on where it left off: a record spins over it with the album's cover as its label and the strip
+  names the song while music plays. The filing cabinet shows what Claude finished today, and the door leaves. Rain
+  runs down the window, a passing car's lights sweep the wall now and then, the lamp flickers and the ceiling fan
+  turns. John moves in every pose but the dark one, where he sits still until he speaks (at his desk he sighs and
+  glances aside about once a minute; he types, turns a page, watches the rain, dozes) and talks in every pose when he
+  speaks, his mouth closing in the pauses between his phrases (patches cut from short video clips, laid over the still
+  pictures; Nestor notes when each word is spoken as it makes the speech). Cards you ask John for while the office is
+  open show over it, where the wall would put them. The office steps aside for anything that rings and for a bigger
+  screen, and the night clock takes over at bedtime. The garden scene rests while it's open, and the lite look swaps
+  the pictures without fading and keeps the room still. Sessions come in through `POST /office/session` from the
+  [Claude Code hook](#claude-code) on the PC, which also opens the office by itself; `/screen/office-test.html` has
+  buttons that pretend to be Claude Code.
 - **Crossing things off:** "cross off the phone bill", "I handed in the lab report", "add milk to my to-do list",
   "remind me to return the book Friday" (a to-do with a day). It happens at once: crossed-off things stay struck
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.

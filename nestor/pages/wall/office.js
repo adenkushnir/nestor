@@ -85,7 +85,7 @@ const OFFICE_DROPS = [[8, 20, 6.5, 1], [16, 58, 5, 3.4], [26, 12, 7.5, 5], [138,
 const office = {open: false, pose: "", lampOff: false, reading: "", noteUntil: 0, cabinetUntil: 0, openedAt: 0,
   music: "", musicUntil: 0, rainTimer: 0, clips: {quiet: "", talk: ""}, clipTimers: {quiet: 0, talk: 0}, speechId: 0,
   speechAt: 0, talkFrame: 0, talkTimer: 0, turnTimer: 0, turnPlaying: false, built: false, pictures: [], drawn: "",
-  strip: "", auto: false, offered: false, idleAt: 0};
+  strip: "", auto: false, offered: false, idleAt: 0, art: ""};
 
 // What Claude Code is doing, as Nestor's live feed last said (an empty office until it has)
 function officeData() {
@@ -440,16 +440,20 @@ function officeStrip() {
   return `<span class="oclock">${officeClock(now)}</span>${sky}${timers}${song}<span class="onext">${plan}</span>`;
 }
 
-// The record over the record player: it spins, with notes drifting up, while Spotify plays, and sits still when the
-// music was paused from here (nothing shows when nothing is on)
+// The record over the record player, with the song's album cover as its label: it spins while Spotify plays, and sits
+// still when the music was paused from here (nothing shows when nothing is on)
 function officeRecord(music) {
   // Nothing on the turntable
   if (!music) {
     return "";
   }
-  const notes = music === "playing" ? '<i class="otune">♪</i><i class="otune second">♫</i>' +
-    '<i class="otune third">♪</i>' : "";
-  return `<div class="odisc${music === "paused" ? " still" : ""}"></div>${notes}`;
+
+  // The cover of what plays now is kept, so a paused record still wears it
+  if (data && data.music) {
+    office.art = data.music.art || "";
+  }
+  const cover = office.art ? ` style="background-image:url('${esc(office.art)}')"` : "";
+  return `<div class="odisc${music === "paused" ? " still" : ""}"><i${cover}></i></div>`;
 }
 
 // The tabs along the bottom, one for each Claude session (the ones that need you first), and "+2 more" past three
