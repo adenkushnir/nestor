@@ -1,17 +1,21 @@
 # The wall display's live feed: what has to show at once rather than at the next 20-second update. John's state (idle,
 # listening, thinking, talking, follow-up) for the edge glow and the hare's eyes, what's ringing (with its Stop and
 # Snooze card), the sleeping period (the night clock) with the first alarm, the timers counting down, a bigger screen
-# John was asked to open, and his commands for the wall (anything a tap can do, and more). The wall reports back what
-# it's showing, so John can see it; tweaks to the wall undo themselves, and his last action can be undone.
+# John was asked to open, his commands for the wall (anything a tap can do, and more), and what Claude Code is doing,
+# for John's office, with whether words are playing on the speaker and when in the message they come (John's mouth
+# moves there, and rests in the pauses). The wall reports back what it's showing, so John can see it; tweaks to the
+# wall undo themselves, and his last action can be undone.
 import datetime
 import os
 import threading
+from nestor import health
+from nestor import office
 from nestor import timers
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
 from nestor.storage import write_json
 JOHN_STATES = ("idle", "listening", "thinking", "talking", "followup")
-WALL_VIEWS = ("week", "weather", "fencing", "trip", "lists", "trains", "playing", "close")
+WALL_VIEWS = ("week", "weather", "fencing", "trip", "lists", "trains", "playing", "office", "close")
 SHOWN_VIEWS = WALL_VIEWS + ("journey",)  # also John's journey preview, which comes with its own data
 ALARM_AHEAD_HOURS = 24  # The night clock shows the first alarm within this many hours
 changed = threading.Condition()
@@ -223,6 +227,9 @@ def live_state(announcer, now=None):
     ringing = data["ringing"]
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
-            "big": big_request, "commands": commands, "tweaks": tweaks(now)}
-# The feed hears about every change to the timers and the ringing
+            "big": big_request, "commands": commands, "tweaks": tweaks(now), "office": office.office_state(now),
+            "speaking": announcer.words_playing, "speech": announcer.words,
+            "started": health.started.isoformat(timespec="seconds")}
+# The feed hears about every change to the timers and the ringing, and to John's office
 timers.listeners.append(poke)
+office.listeners.append(poke)

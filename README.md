@@ -104,19 +104,31 @@ alias tell='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/te
 
 ### Claude Code
 
-`hooks/claude_code.py` makes the speaker say "Claude finished in Red Piste after 4 minutes" when a Claude Code reply took
-longer than `claude_min_minutes` (1 by default). Shorter replies stay silent. Add it to `~/.claude/settings.json`:
+`hooks/claude_code.py` tells [John's office](#the-wall-display) on the wall what each Claude Code session is doing: a
+tab shows it working and John types, his phone rings when Claude asks you a question or waits for you to allow
+something, and when a reply that took longer than `claude_min_minutes` (1 by default) is done John says so on the
+speaker ("Claude wrapped up Red Piste boss. Took 4 minutes."). Shorter replies finish without a word. Once Claude has
+worked for a minute, or as soon as it needs you, the office opens on the wall by itself, and it goes back to the wall a
+minute after every session is done (an office you opened or closed yourself is left alone). Add the hook to
+`~/.claude/settings.json`:
 
 ```json
 {
   "hooks": {
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}]
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Notification": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}]
   }
 }
 ```
 
-The hook prints nothing and always succeeds, so it never gets in Claude Code's way, even when Nestor isn't running.
+The hook runs in the background (about a third of a second of Python after each tool Claude uses). A reply you stop
+by hand sends no event, so its tab leaves about a minute later; and after you allow a command, the phone keeps ringing
+until that command has finished. The hook prints nothing and always succeeds, so it never gets in Claude Code's way,
+even when Nestor isn't running.
 
 ### GitHub
 
@@ -405,7 +417,8 @@ off with `spotify: false` in `config.yaml`.
 
 ## The wall display
 
-The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen in a kiosk. It has:
+The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen in a kiosk. When Nestor has been
+restarted (after an update, say) the page loads itself again, so it's never left showing an older version. It has:
 
 - **The scene:** a glossy 3D rooftop garden in six lights (night, blue hour, morning, midday, golden hour, sunset),
   worked out from today's sunrise and sunset exactly as Datebook does, and a picture for every weather. Late at night
@@ -442,6 +455,26 @@ The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen i
   change. He knows what's on the wall, what he changed glows aqua for a moment, and he opens a screen by himself
   when it helps an answer. Tap ⇄ in the Trains screen's title to flip it, or in the rail card's title to open it
   flipped.
+- **John's office:** tap the hare, or ask John ("show me your office"), and the wall becomes his noir office on a
+  rainy night: John at his desk in his trench coat, with a slim strip on top for the time, the weather, running timers
+  and your next plan. It shows what Claude Code is doing on the PC: a tab along the bottom for each session (working,
+  needs you, done), John typing while Claude works, and his phone ringing with his eyes flaring when Claude asks you
+  something; tap the phone or that tab and he picks up and reads the question out while a paper shows it (you answer
+  on the PC). John says Claude's news out loud as it happens ("Phone's for you boss", "Nestor's done sir") and answers
+  taps the same way, with nothing written on the screen: tap him for a status report, a tab for a line about that
+  session, the lamp to switch it off, and the radio for a random line from his station. Tap the record player to pause
+  Spotify or carry on where it left off: a record spins over it with the album's cover as its label and the strip
+  names the song while music plays. The filing cabinet shows what Claude finished today, and the door leaves. Rain
+  runs down the window, a passing car's lights sweep the wall now and then, the lamp flickers and the ceiling fan
+  turns. John moves in every pose but the dark one, where he sits still until he speaks (at his desk he sighs and
+  glances aside about once a minute; he types, turns a page, watches the rain, dozes) and talks in every pose when he
+  speaks, his mouth closing in the pauses between his phrases (patches cut from short video clips, laid over the still
+  pictures; Nestor notes when each word is spoken as it makes the speech). Cards you ask John for while the office is
+  open show over it, where the wall would put them. The office steps aside for anything that rings and for a bigger
+  screen, and the night clock takes over at bedtime. The garden scene rests while it's open, and the lite look swaps
+  the pictures without fading and keeps the room still. Sessions come in through `POST /office/session` from the
+  [Claude Code hook](#claude-code) on the PC, which also opens the office by itself; `/screen/office-test.html` has
+  buttons that pretend to be Claude Code.
 - **Crossing things off:** "cross off the phone bill", "I handed in the lab report", "add milk to my to-do list",
   "remind me to return the book Friday" (a to-do with a day). It happens at once: crossed-off things stay struck
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.

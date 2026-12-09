@@ -1,0 +1,88 @@
+/* John's office: the full-screen noir scene over the wall, with its strip, tabs, paper notes and tap spots, the rain
+   on its window, a passing car's lights, the lamp's flicker, the record that spins while music plays, and the patches
+   that move John and the ceiling fan (sheets of frames stepping behind a small window) */
+.office { position: absolute; inset: 0; z-index: 16; display: none; background: #000; color: #f3efe6; }
+.office.open { display: block; }
+.opose { position: absolute; inset: 0; background-size: 800px 480px; background-repeat: no-repeat; }
+.cardlayer.overoffice { z-index: 17; }
+.orain { position: absolute; left: 320px; top: 130px; width: 258px; height: 138px; overflow: hidden;
+  pointer-events: none; transition: opacity 0.3s; }
+.ostreaks { position: absolute; inset: -40px; transform: rotate(7deg); }
+.ostreaks i { position: absolute; left: 0; right: 0; top: -190px; bottom: 0; will-change: transform; }
+.ostreaks.far i { opacity: 0.55; animation: orainfar 0.75s steps(10) infinite; }
+.ostreaks.near i { opacity: 0.8; animation: orainnear 0.5s steps(8) infinite; }
+.odrop { position: absolute; width: 2px; height: 8px; border-radius: 1px 1px 2px 2px; opacity: 0;
+  background: linear-gradient(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.85));
+  animation: odrop 6s steps(46) infinite; }
+.osweep { position: absolute; left: 0; top: 40px; width: 260px; height: 350px; pointer-events: none; opacity: 0;
+  background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.13) 0 6px, rgba(255, 255, 255, 0) 6px 13px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 35%, #000 65%, transparent);
+  animation: osweep 45s linear infinite; }
+.oflick { position: absolute; left: 96px; top: 65px; width: 360px; height: 360px; border-radius: 50%; opacity: 0;
+  pointer-events: none; background: radial-gradient(circle, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0) 68%);
+  animation: oflick 23s linear infinite; }
+.odisc { position: absolute; left: 605px; top: 192px; width: 50px; height: 50px; border-radius: 50%;
+  pointer-events: none; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.7); animation: ospin 1.8s steps(24) infinite;
+  background: conic-gradient(#0b0b0c 0 40deg, #3a3a3e 60deg, #0b0b0c 90deg 220deg, #34343a 245deg, #0b0b0c 270deg); }
+.odisc i { position: absolute; left: 13px; top: 13px; width: 24px; height: 24px; border-radius: 50%;
+  background: #ffd696 center / cover; filter: saturate(0.75) brightness(0.82); }
+.odisc::after { content: ""; position: absolute; left: 23px; top: 23px; width: 4px; height: 4px; border-radius: 50%;
+  background: #0b0b0c; }
+.odisc.still { opacity: 0.55; animation: none; }
+.osheet { position: absolute; overflow: hidden; display: none; opacity: 0; pointer-events: none;
+  transition: opacity 0.4s; }
+.osheet.on { display: block; }
+.osheet.ofan { opacity: 1; }
+.osheet div { will-change: transform; animation: osheetdown 8s steps(8) infinite; }
+.osheet img { display: block; max-width: none; will-change: transform; animation: osheetacross 1s steps(12) infinite; }
+.osheet.otalk { transition: opacity 0.15s; }
+.osheet.otalk div, .osheet.otalk img { animation: none; }
+.lite .orain, .lite .osweep, .lite .oflick, .lite .osheet { display: none; }
+.lite .odisc { animation: none; }
+.odim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; pointer-events: none; }
+.ospot { position: absolute; }
+.ostrip { position: absolute; left: 0; right: 0; top: 0; height: 40px; padding: 0 16px; display: flex;
+  align-items: center; gap: 18px; background: rgba(0, 0, 0, 0.66); font-size: 16px; white-space: nowrap; }
+.oclock { font-size: 22px; font-weight: 600; }
+.otimer { padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(255, 214, 150, 0.6); color: #ffd696;
+  font-variant-numeric: tabular-nums; }
+.osong { min-width: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; color: #ffd696; }
+.onext { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oring { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%;
+  border: 2px solid #ffd696; pointer-events: none; animation: oring 1.3s ease-out infinite; }
+.oring.late { animation-delay: 0.65s; }
+.oeye { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+  pointer-events: none; background: radial-gradient(circle, #ffe2a8, rgba(255, 170, 40, 0) 70%);
+  animation: oflare 1s infinite; }
+.lite .oring, .lite .oeye { animation: none; }
+.lite .oring.late { display: none; }
+.lite .odim { transition: none; }
+.opaper { position: absolute; top: 54px; padding: 14px 16px 12px; background: #e9e4d8; color: #1b1813;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.7); font-family: "Courier New", "DejaVu Sans Mono", monospace;
+  font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.opaper b { display: block; margin-bottom: 6px; font-family: var(--font); font-size: 20px; font-weight: 700;
+  line-height: 1.1; }
+.onote { left: 500px; width: 284px; }
+.onote div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 12; overflow: hidden; }
+.ocabinet { left: 16px; width: 240px; }
+.otabs { position: absolute; left: 12px; right: 12px; bottom: 0; display: flex; align-items: flex-end; gap: 6px; }
+.otab { height: 44px; min-width: 0; padding: 0 14px; display: flex; align-items: center; border-radius: 6px 6px 0 0;
+  background: #cfc6b0; color: #1b1813; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.otab .oproject { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.otab .ostate { flex-shrink: 0; white-space: pre; }
+.otab.needs { background: #ffd696; }
+.otab.done { background: #8d887c; }
+.otab.more { flex-shrink: 0; background: rgba(0, 0, 0, 0.66); color: #f3efe6; }
+@keyframes orainfar { to { transform: translateY(150px); } }
+@keyframes orainnear { to { transform: translateY(190px); } }
+@keyframes odrop { 0% { transform: translateY(0); opacity: 0; } 12% { opacity: 0.75; } 85% { opacity: 0.6; }
+  100% { transform: translateY(46px); opacity: 0; } }
+@keyframes osweep { 0%, 93% { transform: translateX(-360px) skewX(-14deg); opacity: 0; } 93.5%, 99.5% { opacity: 1; }
+  100% { transform: translateX(900px) skewX(-14deg); opacity: 0; } }
+@keyframes oflick { 0%, 96%, 97.2%, 98.4%, 100% { opacity: 0; } 96.6% { opacity: 1; } 97.8% { opacity: 0.7; } }
+@keyframes ospin { to { transform: rotate(360deg); } }
+@keyframes osheetacross { to { transform: translateX(var(--oacross)); } }
+@keyframes osheetdown { to { transform: translateY(var(--odown)); } }
+@keyframes oring { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(1.25); opacity: 0; } }
+@keyframes oflare { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.6); } }

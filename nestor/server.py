@@ -13,6 +13,7 @@ from flask import send_from_directory
 from nestor import health
 from nestor import repair
 from nestor import datebook
+from nestor import office
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
@@ -140,6 +141,7 @@ def create_app(announcer, settings):
         wall = Wall(settings, RailData())
     else:
         wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
+    announcer.listeners.append(wall_live.poke)  # the wall's live feed hears at once when words start or stop playing
 
     repair.parts.update(announcer=announcer, settings=settings, wall=wall, rail=wall.rail,
                         connector_tools=connector_tools)  # What Claude's repair tools may look at and restart
@@ -373,11 +375,11 @@ def create_app(announcer, settings):
     def screen():
         return send_from_directory(WALL_DIR, "index.html")
 
-    # The wall display's scripts, pictures and fonts (only pictures and fonts are kept by the browser, so a changed
-    # script shows as soon as the page reloads)
+    # The wall display's scripts, pictures and fonts (only fonts are kept by the browser without asking; for the rest
+    # it asks whether its copy is still right, so a changed script or picture shows as soon as the page reloads)
     @app.get("/screen/<path:file_name>")
     def screen_file(file_name):
-        keep = file_name.startswith(("img/", "fonts/"))
+        keep = file_name.startswith("fonts/")
         return send_from_directory(WALL_DIR, file_name, max_age=3600 if keep else 0)
 
     # Everything the wall display shows right now: weather, the next event, Later today, trains, music, men's foil
@@ -445,6 +447,95 @@ def create_app(announcer, settings):
         except ValueError as problem:
             return jsonify(error=str(problem)), 400
         return error or jsonify(shown=shown["name"])
+
+    # John says a line of his office's on the speaker, without the chime (nothing in the sleeping period); returns
+    # what he said ("" for nothing)
+    def john_says(line):
+        # Nothing to say, or everyone's asleep
+        if not line or announcer.quiet_hours.is_quiet():
+            return ""
+        announcer.say(line, with_chime=False)
+        return line
+
+    # What a Claude Code session is doing, from its hook on the PC (or the office's test page): {"session": "...",
+    # "project": "Nestor", "state": "working", "needs", "done" or "gone", "question": "...", "min_seconds": 60}; John
+    # says the news out loud (Claude just started needing you, or just finished a turn of at least min_seconds, when
+    # that's given); answers the office's state
+    @app.post("/office/session")
+    def office_session():
+        body, error = read_body()
+
+        # A body that can't be read gets its error back
+        if error:
+            return error
+
+        # An unknown state, a missing session id or a shortest turn that isn't a number is explained
+        try:
+            shortest = body.get("min_seconds")
+            news = office.set_session(body.get("session"), body.get("project"), str(body.get("state") or ""),
+                                      body.get("question"), None if shortest is None else float(shortest))
+        except (TypeError, ValueError) as problem:
+            return jsonify(error=str(problem)), 400
+        john_says(news)
+        return jsonify(office.office_state())
+
+    # The office's record player: pause the music if it's playing, otherwise carry on where Spotify left off; answers
+    # {"music": "playing" or "paused"}, or an error with the reason
+    def record_tap():
+        # Spotify needs setting up first
+        if not spotify.music or not spotify.music.signed_in():
+            return jsonify(error="Spotify isn't set up yet"), 503
+
+        # Spotify's refusal is passed on in plain words
+        try:
+            playing = spotify.music.is_playing()
+            spotify.music.control("pause" if playing else "resume")
+        except spotify.SpotifyError as problem:
+            return jsonify(error=str(problem)), 502
+        return jsonify(music="paused" if playing else "playing")
+
+    # A tap in the office: {"what": "john", "tab", "phone", "lamp" or "radio", "session": "..."}, which John answers
+    # out loud; answers {"said": "..."} ("" when he stays quiet). He reads Claude's question even while the speaker is
+    # busy; his other lines wait for quiet, so quick taps don't pile up. {"what": "record"} plays or pauses Spotify
+    # instead and answers {"music": "playing" or "paused"}.
+    @app.post("/office/tap")
+    def office_tap():
+        body, error = read_body()
+        refused = refuse_unpaired()
+
+        # Only this machine (the wall) and paired devices, with a body that can be read
+        if refused or error:
+            return refused or error
+        what = str(body.get("what") or "")
+        session_id = str(body.get("session") or "")
+
+        # The record player works the music; nothing is said
+        if what == "record":
+            return record_tap()
+        asked = what == "phone" and bool(session_id)
+        line = office.tap_line(what, session_id) if asked or not announcer.busy() else ""
+        return jsonify(said=john_says(line))
+
+    # The office's test page: {"do": "open"} or "close" (the office on the wall), "pose" with {"pose": "feet"} (forces
+    # John's pose; "" lets the office choose again) or "clear" (empties the office); answers the office's state
+    @app.post("/office/test")
+    def office_test():
+        body, error = read_body()
+        action = body.get("do") if not error else ""
+
+        # Each thing the page can ask for; anything else is refused
+        try:
+            if action in ("open", "close"):
+                wall_live.show("office" if action == "open" else "close")
+            elif action == "pose":
+                office.force_pose(str(body.get("pose") or ""))
+            elif action == "clear":
+                office.clear()
+            else:
+                return error or (jsonify(error="do must be open, close, pose or clear"), 400)
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+        return jsonify(office.office_state())
 
     # A picture downloaded for a card (only this machine, the wall, and paired devices)
     @app.get("/wall/card-image/<path:file_name>")

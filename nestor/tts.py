@@ -1,11 +1,14 @@
-# Turns text into speech mp3 files with Microsoft Edge neural voices, cached so repeated messages are instant
+# Turns text into speech mp3 files with Microsoft Edge neural voices, cached so repeated messages are instant; next
+# to each file it notes when in it words are spoken, so John's mouth on the wall can rest in the pauses
 import asyncio
 import hashlib
+import json
 import os
 import time
 import edge_tts
 from nestor.config import CACHE_DIR
 CACHE_MAX_AGE_SECONDS = 24 * 60 * 60
+PAUSE_SECONDS = 0.3  # A gap between two words at least this long counts as a pause
 
 # Create the speech mp3 for this text (or reuse a cached one) and return its file name in the cache folder; pitch
 # like "-4Hz" makes the voice lower
@@ -18,9 +21,44 @@ def make_speech(text, voice, rate, pitch="+0Hz"):
     # Reuse the cached file, or ask the TTS service for a new one
     if os.path.exists(file_path):
         os.utime(file_path)  # Mark as recently used so the cleanup keeps it
+
+        # Its word timings stay with it
+        if os.path.exists(file_path + ".json"):
+            os.utime(file_path + ".json")
     else:
         download_speech(text, voice, rate, file_path, pitch)
     return file_name
+
+# Stream the speech for this text into a file and return when in it words are spoken: [[start, end], ...] in
+# seconds, one for each run of words with no pause in it
+async def stream_speech(text, voice, rate, pitch, target_path):
+    communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
+    spans = []
+    with open(target_path, "wb") as target:
+        # The service sends the audio in pieces, with each word's timing in between
+        async for chunk in communicate.stream():
+            # Audio goes into the file; a word stretches the run it follows closely, or starts a new one
+            if chunk["type"] == "audio":
+                target.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                start = chunk["offset"] / 10_000_000  # the service counts in 100-nanosecond units
+                end = round(start + chunk["duration"] / 10_000_000, 2)
+
+                # After a pause a new run begins
+                if spans and start - spans[-1][1] < PAUSE_SECONDS:
+                    spans[-1][1] = end
+                else:
+                    spans.append([round(start, 2), end])
+    return spans
+
+# When in a speech file words are spoken: [[start, end], ...] in seconds, or [] if that wasn't noted
+def speech_spans(file_name):
+    # A missing or broken note means no timings
+    try:
+        with open(os.path.join(CACHE_DIR, file_name + ".json"), encoding="utf-8") as note:
+            return json.load(note)
+    except (OSError, ValueError):
+        return []
 
 # Ask the TTS service for the speech, trying twice because it occasionally returns no audio
 def download_speech(text, voice, rate, file_path, pitch="+0Hz"):
@@ -30,8 +68,10 @@ def download_speech(text, voice, rate, file_path, pitch="+0Hz"):
     for attempt in range(2):
         # A failed attempt removes its half-written file
         try:
-            asyncio.run(edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(partial_path))
+            spans = asyncio.run(stream_speech(text, voice, rate, pitch, partial_path))
             os.replace(partial_path, file_path)  # Only a complete file gets the real name
+            with open(file_path + ".json", "w", encoding="utf-8") as note:
+                json.dump(spans, note)
             return
         except Exception:
             # Remove the half-written file

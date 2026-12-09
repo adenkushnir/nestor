@@ -85,7 +85,7 @@ function pushCard(card) {
   if (index >= 0) {
     cardStack.splice(index, 1);
   }
-  cardStack.push({card, closesAt: cardCloses(card), keepUp});
+  cardStack.push({card, closesAt: cardCloses(card), keepUp, at: Date.now()});
 
   // A slot card goes first in its slot
   if (placeOf(card) !== "big") {
@@ -143,7 +143,7 @@ function syncCards() {
 
 // The card a slot shows now, and which of how many it is (they take turns every 10 seconds); null when it's empty
 function slotTurn(slot) {
-  const items = cardStack.filter((item) => placeOf(item.card) === slot);
+  const items = cardsUp().filter((item) => placeOf(item.card) === slot);
   const turn = turns[slot] || {start: 0, first: ""};
 
   // Nothing in the slot
@@ -262,14 +262,20 @@ function placeCards() {
   }
 }
 
+// The cards that may show now: every card that's up, but over John's office only the ones put up since it opened
+function cardsUp() {
+  return officeShowing() ? cardStack.filter((item) => item.at >= office.openedAt) : cardStack;
+}
+
 // What to draw now: the big stack's top card (with how many wait under it), each slot's card on its turn, and a slot
 // card opened big by a tap; [place, item, options] each
 function cardsToDraw() {
   const wanted = [];
-  const big = cardStack.filter((item) => placeOf(item.card) === "big");
+  const up = cardsUp();
+  const big = up.filter((item) => placeOf(item.card) === "big");
 
   // Each slot that has cards
-  for (const slot of new Set(cardStack.map((item) => placeOf(item.card)))) {
+  for (const slot of new Set(up.map((item) => placeOf(item.card)))) {
     const turn = slot === "big" ? null : slotTurn(slot);
 
     // Slot cards take turns
@@ -282,7 +288,7 @@ function cardsToDraw() {
   if (big.length) {
     wanted.push(["big", big[big.length - 1], {under: big.length - 1}]);
   }
-  const shown = opened && cardStack.find((item) => item.card.id === opened.id);
+  const shown = opened && up.find((item) => item.card.id === opened.id);
 
   // A slot card opened big shows as the side card, until its time is up
   if (shown && Date.now() < opened.until) {
@@ -775,6 +781,7 @@ function showClock() {
 
   drawBig();
   tickCards();
+  drawOffice();
 
   // The cards haven't been drawn yet
   if (!clock) {
@@ -1187,7 +1194,8 @@ function screenDetail() {
 
 // Tell Nestor what the wall shows (when it changes, and every minute), so John can see it
 function reportScreen() {
-  const name = Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
+  const name = officeShowing() ? "office" : Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) ||
+    big.open || "";
   const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
     cards: cardStack.slice().reverse().map((item) => item.card.name),
     card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null};
@@ -1282,8 +1290,9 @@ async function stopJohn() {
   }
 }
 
-// Taps on the wall: any tap stops John while he's busy; otherwise Stop and Snooze, the bigger screens' cards and Close,
-// and a touch on the night clock shows the full wall for 30 seconds
+// Taps on the wall: any tap stops John while he's busy; otherwise John's office (its own taps while it shows, and a tap
+// on the hare opens it), Stop and Snooze, the bigger screens' cards and Close, and a touch on the night clock shows the
+// full wall for 30 seconds
 function onTap(event) {
   const button = event.target.closest("[data-ring]");
   const close = event.target.closest("[data-big]");
@@ -1307,13 +1316,16 @@ function onTap(event) {
     return;
   }
 
-  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise a ring
-  // button, Close, a ⇄, a card that opens its screen, or the night clock
+  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise the office's
+  // own taps (a card over the office keeps its own), a ring button, Close, a ⇄, a card that opens its screen, the hare
+  // (his office), or the night clock
   if (isOff()) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
   } else if (wall.john !== "idle") {
     stopJohn();
+  } else if (officeShowing() && !event.target.closest("#cardlayer .cardbox")) {
+    officeTap(event);
   } else if (button) {
     ringButton(button.dataset.ring);
   } else if (close) {
@@ -1348,6 +1360,8 @@ function onTap(event) {
     renderBig();
   } else if (open && !big.open) {
     openBig(open.dataset.open);
+  } else if (!big.open && !officeShowing() && overHare(event)) {
+    openOffice();
   } else if (event.target.closest("#night")) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawNight();
@@ -1361,6 +1375,12 @@ function followLive() {
   feed.addEventListener("live", (event) => {
     const before = live;
     live = JSON.parse(event.data);
+
+    // A Nestor that started after this page loaded may have a newer page: load it
+    if (before.started && live.started && live.started !== before.started) {
+      location.reload();
+      return;
+    }
     wall.john = live.john;
     wall.ringing = Boolean(live.ringing);
     wall.sleeping = live.sleeping;
@@ -1388,9 +1408,13 @@ function followLive() {
     } else if (request && request.id !== bigSeen) {
       bigSeen = request.id;
 
-      // Close, open John's journey with what it brought, or open the screen asked for
+      // Close (John's office too), open his office, open John's journey with what it brought, or open the screen
+      // asked for
       if (request.view === "close") {
         closeBig();
+        closeOffice();
+      } else if (request.view === "office") {
+        openOffice();
       } else if (request.view === "journey" && request.data && data) {
         data.big.journey = request.data;
         openBig("journey");
