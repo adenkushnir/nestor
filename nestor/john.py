@@ -65,6 +65,8 @@ MAX_PLAIN_REQUEST_WORDS = 6  # Without a comma, only short phrases ending in Joh
 MORNING = re.compile(r"^((good|the) )?morning|start (my|the) (day|morning)|i'?m up$")
 NIGHT = re.compile(r"^(good ?night|night|going to bed)$")
 current = None  # The running John, so a tap on the wall can stop him
+demo_talk = None  # The laptop demo's typed chat (nestor.demo.talk), when the demo runs
+demo_state = None  # The laptop demo's page state (nestor.demo.state), when the demo runs
 log = logging.getLogger(__name__)
 
 # What was said without the wake phrase, which sometimes ends up in the recording ("What time is it? Hey John")
@@ -146,6 +148,12 @@ class John:
         global current
         current = self
         self.speech_chance = float(settings.get("john_speech_threshold", 0.4))
+
+        # The laptop demo's chat and switches
+        if settings.get("demo"):
+            global demo_talk, demo_state
+            from nestor.demo import state as demo_state
+            from nestor.demo import talk as demo_talk
         threading.Thread(target=self.run, name="hey-john", daemon=True).start()
 
     # Stop the conversation now: the speaker stops, and he stops listening or drops the answer he's working on;
@@ -176,7 +184,12 @@ class John:
             self.wake_speech_to_text = None if model else load_wake_speech_to_text(self.settings, self.speech_to_text)
             self.plain = not (self.wake_speech_to_text or self.speech_to_text).punctuates  # For the "Hey John" check
             rail = RailData(self.secrets.get("NJT_USERNAME"), self.secrets.get("NJT_PASSWORD"))
-            self.brain = Brain(self.announcer, self.settings, self.secrets["ANTHROPIC_API_KEY"], rail)
+
+            # The demo shares one brain with its typed chat, so follow-ups carry over
+            if demo_talk:
+                self.brain = demo_talk.brain
+            else:
+                self.brain = Brain(self.announcer, self.settings, self.secrets["ANTHROPIC_API_KEY"], rail)
             clips.prepare(self.announcer)  # His start words, thinking lines and "Didn't catch that", made ahead of time
         except Exception as error:
             log.error("Hey John couldn't start: %s", error)
@@ -185,7 +198,13 @@ class John:
                  "trained wake word model" if self.wake_word else "listening for the words", self.speech_to_text.name)
         self.gap_speech = VAD()  # Its own detector, for "stop" between bursts of ringing
         recent = deque(maxlen=LEAD_IN_FRAMES)
+        self.held = []  # The demo's hold-to-talk audio, while its button is held
         self.recorder.start()
+
+        # The demo page can use hold-to-talk and Hey John from now on
+        if demo_talk:
+            demo_talk.ears_ready = True
+            demo_state.poke()
 
         # Wait for the wake word, then hold a conversation; problems are logged and listening carries on
         while True:
@@ -193,6 +212,10 @@ class John:
             try:
                 frame = self.recorder.read()
                 recent.append(frame)
+
+                # In the demo, the hold-to-talk button and the Hey John switch come first
+                if demo_talk and self.demo_frame(frame):
+                    continue
 
                 # While something rings, a voice in the gap between bursts may be a plain "stop"; otherwise "Hey John"
                 # starts a conversation (with whatever was said in the same breath)
@@ -277,7 +300,13 @@ class John:
         # The ringing always resumes, the glow ends and the music comes back up, even if the conversation fails
         try:
             spotify.duck()  # Spotify on the phone or laptop goes quieter while John listens and answers
-            self.conversation(first_words)
+
+            # In the demo, a typed turn in progress finishes first
+            if demo_talk:
+                with demo_talk.turn_lock:
+                    self.conversation(first_words)
+            else:
+                self.conversation(first_words)
         finally:
             spotify.undo_duck()
 
@@ -351,7 +380,15 @@ class John:
                 return
             misses = 0
             wall_live.set_john("thinking")
+
+            # The demo page's chat shows what was heard
+            if demo_talk:
+                demo_state.add("me", heard, "Hey John")
             answer = self.answer(heard)
+
+            # ...and what John answered
+            if demo_talk and answer:
+                demo_state.add("john", answer)
 
             # Stopped while thinking: the answer isn't said
             if self.cancelled.is_set():
@@ -374,6 +411,29 @@ class John:
             # No follow-up while music plays: the microphone would take the music for speech
             if spotify.music_playing():
                 return
+
+    # The demo's hold-to-talk button and Hey John switch, for one frame of audio: keep it while the button is held,
+    # answer once it's let go, and ignore the microphone while Hey John is off. Returns True if the frame was used.
+    def demo_frame(self, frame):
+        # Held: keep the audio; let go: hear it and answer; Hey John off: ignore it
+        if demo_state.holding.is_set():
+            self.held.append(frame)
+            return True
+        elif self.held:
+            samples = [sample for held_frame in self.held for sample in held_frame]
+            self.held = []
+            self.recorder.stop()
+            play_sound(self.announcer, "done")
+            heard = without_wake_phrase(self.transcribe(samples))
+            log.info("Heard (hold to talk): %r", heard)
+            demo_talk.turn(heard, "Hold to talk")
+            self.recorder.start()
+            self.wake_speech.reset_states()
+            return True
+        elif not demo_state.hands_free:
+            self.wake_speech.reset_states()
+            return True
+        return False
 
     # Say a clip that asks you to talk, a different one each time: his word for being called ("Yes boss?") for "start",
     # or "Didn't catch that boss." for "missed". The microphone is off so he doesn't hear himself, then it listens;

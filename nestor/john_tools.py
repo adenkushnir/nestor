@@ -5,12 +5,14 @@ import datetime
 import json
 import logging
 import anthropic
+from nestor import repair
 from nestor import datebook
 from nestor import campus_buses
 from nestor import govee
 from nestor import john_rules
 from nestor import journeys
 from nestor import memory
+from nestor import radio_voice
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
@@ -89,7 +91,8 @@ def tool_definitions():
              "it."),
         tool("goodnight", "The user said 'goodnight' (or going to bed): reads tomorrow's preview aloud, then "
              "starts the sleeping period until morning. It speaks for itself, so add nothing after it."),
-        tool("briefing", "Get the briefing as text, to answer questions about the weather, the day or tomorrow.",
+        tool("briefing", "Get the briefing as text, to answer questions about the weather, the day or tomorrow. "
+             "When the weather couldn't be loaded, or is an old forecast, it says so, with the reason at the end.",
              {"day": {"type": "string", "enum": ["today", "tomorrow"]}}),
         tool("set_volume", "Set the speaker's volume (music, John and everything else).",
              {"percent": {"type": "integer", "description": "0 to 100"}}),
@@ -119,7 +122,8 @@ def tool_definitions():
               "to_station": {"type": "string", "description": "Station name or code, or empty"},
               "reverse": {"type": "boolean", "description": "True for the saved trip's way back"}}),
         tool("next_buses", "The next Rutgers campus buses leaving a stop (New Brunswick), with live delays when the "
-             "bus is running: route, where it's headed, when it's due and how late. Say the next two in one "
+             "bus is running: route, where it's headed, when it's due, how late, and when it gets to to_stop (when "
+             "one is given). Say the next two in one "
              "sentence, like 'The LX leaves College Ave at 2:16, two minutes late, then another at 2:22'.",
              {"from_stop": {"type": "string", "description": "The stop in the user's words, like 'College Ave' or "
                                                              "'Busch Student Center'"},
@@ -227,8 +231,9 @@ def tool_definitions():
              "plan's title} (title, start, when, place, status); scores {league: nba|wnba|ncaab|nfl|ncaaf|mlb|"
              "nhl|mls|epl, team} (left, right, left_score, right_score, left_record, right_record, left_logo, "
              "right_logo, teams (rows), status, live, ended; no game today: empty, next, last); buses {stop, "
-             "route, to, count} (the next Rutgers buses: stop, buses (lines), bus_rows (rows), route1, due1, "
-             "late1..., soon, empty); feed {url (a free public JSON address), fields: {name: \"path.0.to.value\" "
+             "route, to, count} (the next Rutgers buses: stop, to, buses (lines), bus_rows (rows), route1, due1, "
+             "late1, away1 (minutes until it leaves), arrive1 (when it gets to \"to\")..., soon, empty); feed "
+             "{url (a free public JSON address), fields: {name: \"path.0.to.value\" "
              "or {path, decimals, commas, before, after}}, lists: {name: {path, text, sub, value, icon, max}}} "
              "(any public JSON, free); web {ask, fields: {name: meaning}} (a small web look-up, for anything "
              "else; up to 100 a day). Pick free sources first. Example, a game on top of Next Trains: {\"name\": "
@@ -272,12 +277,16 @@ def tool_definitions():
     ]
 
 # The tools Claude Code and Claude Desktop get through the connector: John's, without his memory (it stays John's),
-# plus speaking on the speaker and the home's status
+# plus speaking on the speaker, the home's status and the repair tools
 def connector_tool_definitions():
     tools = [tool for tool in tool_definitions() if tool["name"] not in ("remember", "forget")]
     return tools + [
         tool("speak", "Say something out loud on the Google speaker at home. During the sleeping period it's held "
              "and said in the morning instead.", {"text": TEXT}),
+        tool("radio_voice", "Claude Desktop only: switch how John sounds between his 1920s radio announcer voice and "
+             "his normal voice (only the sound changes, never his words). Remembered through restarts. He says one "
+             "short line in the new voice so Aden hears it took (held until morning in the sleeping period).",
+             {"on": {"type": "boolean", "description": "true for the radio voice, false for his normal voice"}}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
         tool("card_preview", "Claude Desktop only: draw wall cards before they go up, with the wall's own drawing "
@@ -315,6 +324,47 @@ def connector_tool_definitions():
         tool("switch_john_rule", "Turn one of John's rules on or off without deleting it.",
              {"id": {"type": "integer"}, "on": {"type": "boolean"}}),
         tool("remove_john_rule", "Delete one of John's rules.", {"id": {"type": "integer"}}),
+    ] + repair_tool_definitions()
+
+# Claude's repair tools (the Claude app only, through the connector; never John's, whose own list has to stay small):
+# see what's broken in Nestor and fix it. None is strict: Nestor checks their inputs itself.
+def repair_tool_definitions():
+    part = "; empty otherwise"
+    return [
+        tool("health", "START HERE whenever something in Nestor seems wrong, missing or out of date (no weather, an "
+             "empty card, no alerts, John not answering, an old calendar). One call shows every background job and "
+             "data feed (" + ", ".join(repair.FEEDS) + "): its state (ok, stale, broken or off), its last success, "
+             "its last error with the message, and its next run, broken ones first. Then call logs for the reason, "
+             "refresh or restart to fix it, and health again to confirm.",
+             {"component": {"type": "string", "description": "One job or feed to look at; empty for all of them"}},
+             strict=False),
+        tool("logs", "After health: the last lines of Nestor's own log, to see WHY something is broken. Filter by "
+             "component (a job or feed's name from health) and by level; secrets (keys, tokens, passwords) are "
+             "always hidden.",
+             {"lines": {"type": "integer", "description": "How many, 1 to 200; 0 for the usual 50"},
+              "component": {"type": "string", "description": "A job or feed's name, like weather or john; empty for "
+                                                             "the whole log"},
+              "level": {"type": "string", "enum": [""] + list(repair.LEVELS),
+                        "description": "The least serious level to show, e.g. warning for warnings and errors; empty "
+                                       "for everything"}}, strict=False),
+        tool("refresh", "After health and logs: run one feed or job right now, without waiting for its next turn, "
+             "and get its result or its error in plain words. Try it before restart. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_REFRESH)}}, strict=False),
+        tool("restart", "When refresh didn't fix it: restart one part of Nestor (it reads config.yaml and .env "
+             "again, so a fixed setting or key takes effect), or the whole service (component: service; only where "
+             "the board's service starts it again, and John needs a minute or two to come back). Says how the part "
+             "is afterwards; after a restart of the service, call health to confirm it came back. Ask the user "
+             "before restarting the whole service. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_RESTART)}}, strict=False),
+        tool("config_check", "Which settings, API keys and sign-ins Nestor has, which are missing, the wrong shape, "
+             "or were refused the last time they were used, and whether home_location is a place the weather service "
+             "knows. Never shows a key or a password. Use it when health or logs point at a key, a sign-in or a "
+             "setting."),
+        tool("clear_cache", "Clear the kept data of one feed so it's fetched fresh (weather: forecasts and looked-up "
+             "places; buses: the Rutgers timetable; trains: the station list and kept boards; cards: downloaded "
+             "pictures; speech: generated audio). Use it when a feed keeps showing wrong or old data after a "
+             "refresh. Never touches settings, keys, sign-ins or the user's own data. Noted in the recent alerts.",
+             {"component": {"type": "string", "enum": list(repair.CAN_CLEAR)}}, strict=False),
     ]
 
 # Cut a tool result to a sensible size for one answer
@@ -404,7 +454,9 @@ class JohnTools:
             briefing = routines.goodnight(self.announcer, self.settings)
             return f"Goodnight done: quiet until {briefing['quiet_until']}. Reply with nothing."
         elif name == "briefing":
-            return build_briefing(self.settings, day=arguments["day"])["text"]
+            briefing = build_briefing(self.settings, day=arguments["day"])
+            problem = briefing["weather_problem"]
+            return briefing["text"] + (f" [Weather problem: {problem}]" if problem else "")
         elif name == "set_volume":
             return self.set_volume(arguments["percent"])
         elif name == "recent_alerts":
@@ -459,8 +511,14 @@ class JohnTools:
             return json.dumps({"shown": wall_live.show(arguments["view"])})
         elif name == "speak":
             return json.dumps({"status": self.announcer.alert(arguments["text"], "claude")})
+        elif name == "radio_voice":
+            radio_voice.set_style("radio" if arguments["on"] else "normal")
+            line = "Back on the wireless." if arguments["on"] else "Normal voice it is."
+            return json.dumps({"voice": radio_voice.style(), "said": self.announcer.alert(line, "claude")})
         elif name == "home_status":
             return self.context(datetime.datetime.now(), first_turn=False)
+        elif name in ("health", "logs", "refresh", "restart", "config_check", "clear_cache"):
+            return repair.run(name, arguments)
         elif name == "remember":
             return json.dumps({"remembered": memory.remember(arguments["fact"])})
         elif name == "forget":
@@ -823,7 +881,8 @@ class JohnTools:
         return json.dumps({"stop": found["stop"], "to": found["to"], "buses": [
             {"route": bus["route"], "toward": bus["toward"], "due": journeys.clock(bus["expected"]),
              "scheduled": journeys.clock(bus["scheduled"]), "minutes_late": bus["minutes_late"],
-             "live": bus["live"]} for bus in found["buses"]]})
+             "arrives": journeys.clock(bus["arrives"]) if bus["arrives"] else "", "live": bus["live"]}
+            for bus in found["buses"]]})
 
     # The next trains for the saved trip (Datebook's, else train_from and train_to in config.yaml) or the stations
     # asked about, from NJ Transit's live board

@@ -18,6 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from nestor import health
 from nestor import campus_buses
 from nestor import datebook
 from nestor import john_rules
@@ -960,18 +961,26 @@ def scores_values(source, now=None):
                 "ended": state.get("state") == "post", "empty": False}
     return dict(team_games(league, team, now), empty=True, status="No game today", live=False, ended=False, teams=[])
 
-# The next Rutgers buses at a stop, live from Rutgers' own feed (free): the stop's name, "buses" (lines like "LX · 2:16
-# PM · 2 min late", for a list piece), "bus_rows" (route, time and state as rows, late ones warned), route1, due1,
-# late1 ... for each of the next few, "soon" (one is due within 10 minutes) and "empty" when none are coming
+# A bus's time as a card writes it: "2:16 PM"
+def bus_clock(moment):
+    return f"{moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
+
+# The next Rutgers buses at a stop, live from Rutgers' own feed (free): the stop's name, "to" (the stop they're wanted
+# toward, "" for none), "buses" (lines like "LX · 2:16 PM · 2 min late", for a list piece), "bus_rows" (route, time and
+# state as rows, late ones warned), route1, due1, late1, away1 (minutes until it leaves) and arrive1 (when it gets to
+# "to"; "" without one) ... for each of the next few, "soon" (one is due within 10 minutes) and "empty" when none are
+# coming
 def bus_values(source):
     found = campus_buses.next_buses(str(source.get("stop") or ""), str(source.get("route") or ""),
                                     str(source.get("to") or ""), count=int(source.get("count") or BUS_COUNT))
-    values = {"stop": found["stop"], "buses": [], "bus_rows": [], "soon": False, "empty": not found["buses"]}
+    values = {"stop": found["stop"], "to": found["to"], "buses": [], "bus_rows": [], "soon": False,
+              "empty": not found["buses"]}
 
     # Each bus coming, as a line, a row and numbered fields
     for number, bus in enumerate(found["buses"], 1):
         due = bus["expected"]
-        clock = f"{due.hour % 12 or 12}:{due.minute:02d} {'AM' if due.hour < 12 else 'PM'}"
+        clock = bus_clock(due)
+        away = max(0, round((due - datetime.datetime.now(due.tzinfo)).total_seconds() / 60))
         late = bus["minutes_late"]
         state = ("on time" if late == 0 else f"{late} min late" if late > 0 else f"{-late} min early") if bus["live"] \
             else "scheduled"
@@ -979,7 +988,8 @@ def bus_values(source):
         values["bus_rows"].append({"text": bus["route"], "sub": clock, "value": state,
                                    "warn": bool(bus["live"] and late > 0)})
         values["soon"] = values["soon"] or due - datetime.datetime.now(due.tzinfo) <= datetime.timedelta(minutes=10)
-        values.update({f"route{number}": bus["route"], f"due{number}": clock, f"late{number}": state})
+        values.update({f"route{number}": bus["route"], f"due{number}": clock, f"late{number}": state,
+                       f"away{number}": away, f"arrive{number}": bus_clock(bus["arrives"]) if bus["arrives"] else ""})
 
     # A stop with nothing coming says so
     if not values["buses"]:
@@ -1241,6 +1251,7 @@ class CardScheduler:
         self.unit = settings.get("temperature_unit", "fahrenheit")
         self.waiting = []  # plan cards held over the night: names
         self.cleared = None
+        self.stopped = False  # Set to end this loop, when a new one takes over (a restart)
         threading.Thread(target=self.run, name="wall-cards", daemon=True).start()
 
     # The soft chime on the speaker
@@ -1278,12 +1289,14 @@ class CardScheduler:
     # Refresh, pop and clear, every 30 seconds
     def run(self):
         # Runs as long as Nestor does
-        while True:
+        while not self.stopped:
             # A failing round is logged and the loop goes on
             try:
                 self.round(datetime.datetime.now())
+                health.worked("cards")
             except Exception as error:
                 log.warning("Card round failed: %s", error)
+                health.failed("cards", error)
             time.sleep(LOOP_SECONDS)
 
     # One round: refresh what's up, pop what's due, and clear unused cards once a day

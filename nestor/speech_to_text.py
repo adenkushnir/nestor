@@ -103,10 +103,16 @@ def load_speech_to_text(settings, secrets=None):
     choice = settings.get("speech_to_text", "whisper")
     vosk_model = settings.get("vosk_model") or DEFAULT_VOSK_MODEL
 
-    # The cloud (with Vosk to fall back on), Vosk on the board, or Whisper everywhere else
+    # The cloud (with Vosk to fall back on, or Whisper in the laptop demo), Vosk on the board, or Whisper everywhere
+    # else
     if choice == "openai" and (secrets or {}).get("OPENAI_API_KEY"):
         model_name = settings.get("openai_speech_model") or DEFAULT_OPENAI_MODEL
-        return OpenAIText(model_name, secrets["OPENAI_API_KEY"], VoskText(vosk_model))
+        demo = settings.get("demo")
+        fallback = WhisperText(settings.get("whisper_model", "base.en")) if demo else VoskText(vosk_model)
+        return OpenAIText(model_name, secrets["OPENAI_API_KEY"], fallback)
+    elif settings.get("demo"):
+        log.warning("The demo has no OPENAI_API_KEY in .env, so John hears with Whisper on the laptop")
+        return WhisperText(settings.get("whisper_model", "base.en"))
     elif choice in ("openai", "vosk"):
         # Without a key the cloud can't be used
         if choice == "openai":
@@ -118,8 +124,9 @@ def load_speech_to_text(settings, secrets=None):
 # use the same model for both, so that one is passed back. With OpenAI, "Hey John" is still listened for on the board,
 # so only what's said after it goes to the cloud.
 def load_wake_speech_to_text(settings, main):
-    # Whisper needs its tiny model for speed; OpenAI listens with its fallback; Vosk is already quick
-    if isinstance(main, WhisperText):
+    # Whisper needs its tiny model for speed (also in the laptop demo); OpenAI listens with its fallback; Vosk is
+    # already quick
+    if isinstance(main, WhisperText) or settings.get("demo"):
         return WhisperText(settings.get("john_wake_whisper", "tiny.en"))
     elif isinstance(main, OpenAIText):
         return main.fallback

@@ -10,6 +10,8 @@ from flask import jsonify
 from flask import redirect
 from flask import request
 from flask import send_from_directory
+from nestor import health
+from nestor import repair
 from nestor import datebook
 from nestor import office
 from nestor import reminders
@@ -131,8 +133,18 @@ def create_app(announcer, settings):
     connector_tools = []  # The connector's copy of John's tools, made on first use
     secrets = load_secrets()
     has_rail = secrets.get("NJT_USERNAME") and secrets.get("NJT_PASSWORD")
-    wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
+
+    # The demo's made-up trains need no account
+    if settings.get("demo"):
+        from nestor.demo.routes import routes
+        app.register_blueprint(routes)
+        wall = Wall(settings, RailData())
+    else:
+        wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
     announcer.listeners.append(wall_live.poke)  # the wall's live feed hears at once when words start or stop playing
+
+    repair.parts.update(announcer=announcer, settings=settings, wall=wall, rail=wall.rail,
+                        connector_tools=connector_tools)  # What Claude's repair tools may look at and restart
 
     # Serve generated audio (speech and chime) to the speaker
     @app.get("/media/<path:file_name>")
@@ -339,7 +351,8 @@ def create_app(announcer, settings):
         elif name not in {tool["name"] for tool in connector_tool_definitions()}:
             return jsonify(error=f"no tool called {name}"), 404
 
-        # The tools are made on first use (John's own copy lives in his brain)
+        # The tools are made on first use, and again after a restart of the trains (John's own copy lives in his
+        # brain)
         if not connector_tools:
             connector_tools.append(JohnTools(announcer, settings, RailData(load_secrets().get("NJT_USERNAME"),
                                                                            load_secrets().get("NJT_PASSWORD"))))
@@ -351,10 +364,11 @@ def create_app(announcer, settings):
             log.info("Claude's %s failed: %s", name, tool_error)
             return jsonify(error=str(tool_error)), 400
 
-    # Quick check that Nestor is running and which speaker it uses
+    # Quick check that Nestor is running, which speaker it uses and since when (a restart shows as a new time)
     @app.get("/health")
-    def health():
-        return jsonify(status="ok", speaker=announcer.speaker.name)
+    def running():
+        return jsonify(status="ok", speaker=announcer.speaker.name,
+                       started=health.started.isoformat(timespec="seconds"))
 
     # The wall display's page on the 7-inch screen
     @app.get("/screen")

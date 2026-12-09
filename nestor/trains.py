@@ -8,6 +8,7 @@ import os
 import urllib.error
 import urllib.request
 import uuid
+from nestor import health
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
 from nestor.storage import write_json
@@ -109,12 +110,18 @@ class RailData:
 
     # Call a RailData method with the saved token, getting a new token once if the saved one was refused
     def call(self, method, fields):
-        token = read_json(TOKEN_PATH, {}).get("token") or self.new_token()
-        reply = post(method, dict(fields, token=token))
+        # Whether NJ Transit answered, or why it didn't, is noted for the health report
+        try:
+            token = read_json(TOKEN_PATH, {}).get("token") or self.new_token()
+            reply = post(method, dict(fields, token=token))
 
-        # A token NJ Transit no longer accepts gets replaced, once
-        if "invalid token" in reply.lower():
-            reply = post(method, dict(fields, token=self.new_token()))
+            # A token NJ Transit no longer accepts gets replaced, once
+            if "invalid token" in reply.lower():
+                reply = post(method, dict(fields, token=self.new_token()))
+        except Exception as error:
+            health.failed("trains", error)
+            raise
+        health.worked("trains")
         return reply
 
     # Sign in and save the new token (NJ Transit allows only 5 of these a day)

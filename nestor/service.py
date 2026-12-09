@@ -3,6 +3,7 @@ import logging
 import socket
 import threading
 from werkzeug.serving import make_server
+from nestor import repair
 from nestor import tts
 from nestor.announcer import Announcer
 from nestor.config import load_secrets
@@ -10,6 +11,7 @@ from nestor.discovery import Advertiser
 from nestor.event_alerts import EventAlerts
 from nestor.github_watch import GitHubWatcher
 from nestor.govee import GoveeLights
+from nestor.heat_watch import HeatWatcher
 from nestor.reminders import ReminderScheduler
 from nestor.timers import TimerScheduler
 from nestor.wall_cards import CardScheduler
@@ -29,15 +31,31 @@ class Service:
     # Connect to the speaker and start the web server; watchers only run in the full service, not for speak.py
     def __init__(self, settings, watchers=False):
         tts.clean_cache()
-        self.speaker = Speaker(settings.get("speaker_name"), settings.get("speaker_host"))
+        demo = settings.get("demo", False)
         port = int(settings.get("port", 8765))
-        base_url = f"http://{lan_ip_towards(self.speaker.host)}:{port}"
+
+        # The laptop demo speaks through the laptop and keeps its web server to this laptop
+        if demo:
+            from nestor.demo.local_speaker import LocalSpeaker
+            self.speaker = LocalSpeaker()
+            base_url = f"http://127.0.0.1:{port}"
+        else:
+            self.speaker = Speaker(settings.get("speaker_name"), settings.get("speaker_host"))
+            base_url = f"http://{lan_ip_towards(self.speaker.host)}:{port}"
         self.announcer = Announcer(self.speaker, settings, base_url)
-        self.web_server = make_server("0.0.0.0", port, create_app(self.announcer, settings), threaded=True)
+
+        # The demo's brain is ready before the web server takes typed questions
+        if demo:
+            from nestor.demo import talk
+            from nestor.trains import RailData
+            talk.start(self.announcer, settings, load_secrets().get("ANTHROPIC_API_KEY", ""), RailData())
+        self.web_server = make_server("127.0.0.1" if demo else "0.0.0.0", port, create_app(self.announcer, settings),
+                                      threaded=True)
         self.web_thread = threading.Thread(target=self.web_server.serve_forever, name="web", daemon=True)
         self.web_thread.start()
         log.info("Web server on %s", base_url)
         self.advertiser = None
+        repair.parts["service"] = self
         trial = watchers and settings.get("trial", False)
         scheduled = watchers and not trial
 
@@ -45,8 +63,9 @@ class Service:
         if trial:
             log.info("Trial mode: no reminders, heads-ups, timers ringing, GitHub alerts, Spotify or Datebook here")
 
-        # Only the full service tells Datebook where it is (not in trial mode); a failure there doesn't stop Nestor
-        if scheduled:
+        # Only the full service tells Datebook where it is (not in trial mode or the demo); a failure there doesn't
+        # stop Nestor
+        if scheduled and not demo:
             # Announce on the same network as the speaker
             try:
                 self.advertiser = Advertiser(lan_ip_towards(self.speaker.host), port)
@@ -56,10 +75,10 @@ class Service:
         # Reminders, event heads-ups, timers and alarms only run in the full service, so a quick speak.py never speaks
         # them twice (nor a trial copy)
         if scheduled:
-            ReminderScheduler(self.announcer, settings)
-            EventAlerts(self.announcer, settings)
-            TimerScheduler(self.announcer, settings)
-            CardScheduler(self.announcer, settings)
+            repair.parts.update(reminders=ReminderScheduler(self.announcer, settings),
+                                events=EventAlerts(self.announcer, settings),
+                                timers=TimerScheduler(self.announcer, settings),
+                                cards=CardScheduler(self.announcer, settings))
 
         # Govee lights, if any answer on the Wi-Fi (their port can only be used by one program at a time)
         if watchers and settings.get("govee", True):
@@ -77,7 +96,15 @@ class Service:
 
         # GitHub alerts can be turned off in config.yaml
         if scheduled and settings.get("github_watch", True):
-            GitHubWatcher(self.announcer, settings)
+            repair.parts["github"] = GitHubWatcher(self.announcer, settings)
+
+        # The board's temperature is watched in the full service (on a PC there's none, and the watcher stops)
+        if watchers:
+            repair.parts["heat"] = HeatWatcher(self.announcer, settings)
+
+        # A Nestor that follows a restart Claude asked for notes that it's back
+        if watchers:
+            repair.back_from_restart()
 
         # Hey John runs in the full service; he loads in the background, as his libraries take a while
         if watchers and settings.get("john", True):

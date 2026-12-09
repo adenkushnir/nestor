@@ -8,3 +8,5 @@ vosk>=0.3.45
 openai>=3.58
 # Debian's httpcore is too old for the h11 that anthropic brings in
 httpcore>=1.0.9
+# For John's radio voice (it uses Debian's libsndfile1, see install-nestor.sh)
+soundfile>=0.12

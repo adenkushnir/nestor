@@ -4,7 +4,7 @@ import logging
 import os
 import random
 import threading
-from nestor import tts
+from nestor import radio_voice
 from nestor.config import CACHE_DIR
 from nestor.storage import read_json
 from nestor.storage import write_json
@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 # Make one clip's mp3 (or reuse it from the cache); returns (file name, seconds until it's said). The mp3 carries
 # about a second of silence after the words, so the clip is timed by where its last word ends.
 def ensure_clip(announcer, text):
-    file_name = tts.make_speech(text, announcer.voice, announcer.voice_rate, announcer.voice_pitch)
+    file_name = radio_voice.speech(text, announcer.voice, announcer.voice_rate, announcer.voice_pitch)
 
     # Each clip's timing is asked for once and remembered
     with lengths_lock:
@@ -36,8 +36,8 @@ def ensure_clip(announcer, text):
         # A clip not timed yet (without word timings, the whole file's length is used)
         if file_name not in lengths:
             whole_file = os.path.getsize(os.path.join(CACHE_DIR, file_name)) / MP3_BYTES_PER_SECOND
-            lengths[file_name] = tts.speech_length(text, announcer.voice, announcer.voice_rate,
-                                                   announcer.voice_pitch) or whole_file
+            lengths[file_name] = radio_voice.length(file_name, text, announcer.voice, announcer.voice_rate,
+                                                    announcer.voice_pitch) or whole_file
             write_json(LENGTHS_PATH, lengths)
     return file_name, lengths[file_name] + AFTER_WORDS_SECONDS
 

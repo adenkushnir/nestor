@@ -536,18 +536,23 @@ function statusIcon(kind) {
     '<circle cx="15" cy="13.5" r="1.2" fill="currentColor"/></svg>';
 }
 
-// The weather line by the clock: temperature and words, and "Rain from 4 PM" when rain is coming
+// The weather line by the clock: temperature and words, "Rain from 4 PM" when rain is coming, and "as of 2:10 PM" when
+// the forecast is an old one; "Weather couldn't load" when there's none to show
 function weatherLine() {
   const weather = data && data.weather;
 
-  // No weather yet (or no home location): leave the line out
-  if (!weather || weather.temp === null) {
+  // Weather that couldn't be loaded says so; none yet (or no home location) leaves the line out
+  if (data && data.weather_problem && (!weather || weather.temp === null)) {
+    return '<div class="row tapme" data-open="weather" style="margin-top:8px">' +
+      '<span class="rainnote warn">Weather couldn\'t load</span></div>';
+  } else if (!weather || weather.temp === null) {
     return "";
   }
   const rain = weather.rain_from ? `<span class="rainnote">· ${esc(weather.rain_from)}</span>` : "";
+  const old = weather.as_of ? `<span class="rainnote warn">· as of ${esc(weather.as_of)}</span>` : "";
   return `<div class="row tapme" data-open="weather" style="margin-top:8px">` +
     `<span style="font-size:26px;font-weight:600">${esc(weather.temp)}°</span>` +
-    `<span style="font-size:15px">${esc(weather.words)}</span>${rain}</div>`;
+    `<span style="font-size:15px">${esc(weather.words)}</span>${rain}${old}</div>`;
 }
 
 // The Next card: the start time big on the left with the countdown, the details on the right; orange when it's time
@@ -894,7 +899,8 @@ function weatherView() {
     `<span class="sspan">${esc(part.span)}</span><span class="stemps">${esc(part.temps)}</span>` +
     `<span class="swords">${esc(part.words)}</span><span class="lbar"><i style="width:${Number(part.rain) || 0}%">` +
     "</i></span></div>").join("");
-  return `<div class="sbanner">${esc(weather.banner)}</div><div class="ssub">${esc(weather.under)}</div>` +
+  const note = weather.note ? `<span class="warn">${esc(weather.note)}</span> ` : "";
+  return `<div class="sbanner">${esc(weather.banner)}</div><div class="ssub">${note}${esc(weather.under)}</div>` +
     `<div class="sparts">${parts}</div>`;
 }
 

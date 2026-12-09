@@ -7,7 +7,8 @@ home=$(getent passwd "$account" | cut -d: -f6)
 nestor=$home/nestor
 vosk_model=vosk-model-small-en-us-0.15
 echo "== Debian packages"
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q git curl unzip patchelf alsa-utils python3-venv python3-pip \
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q git curl unzip patchelf alsa-utils libsndfile1 \
+    python3-venv python3-pip \
     python3-numpy python3-onnxruntime python3-sklearn python3-scipy python3-tqdm python3-requests python3-yaml \
     python3-flask python3-zeroconf python3-aiohttp python3-pydantic python3-httpx python3-cffi python3-protobuf > /dev/null
 usermod -aG audio "$account"

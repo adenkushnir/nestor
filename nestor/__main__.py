@@ -3,6 +3,7 @@
 import argparse
 import logging
 import time
+from nestor import repair
 from nestor.config import load_config
 from nestor.datebook import PAIRING_MINUTES
 from nestor.datebook import new_pairing_code
@@ -17,7 +18,7 @@ def main():
     parser.add_argument("--pair", action="store_true", help="make a code to pair the Datebook phone app and exit")
     parser.add_argument("--mic-test", action="store_true", help="show the microphone's levels for Hey John and exit")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format=repair.LOG_FORMAT)
 
     # Listing, pairing and the microphone test don't need the service
     if args.list_speakers:
@@ -31,8 +32,20 @@ def main():
     elif args.mic_test:
         mic_test(load_config())
         return
-    service = Service(load_config(), watchers=True)
+    settings = load_config()
+    repair.start_logging()
+
+    # The laptop demo starts its own clock and made-up sources before anything else runs
+    if settings.get("demo"):
+        from nestor.demo import setup
+        setup.start_clock()
+        setup.use_fakes(settings)
+    service = Service(settings, watchers=True)
     print("Nestor is running. Press Ctrl+C to stop.")
+
+    # The demo page's address
+    if settings.get("demo"):
+        print(f"Open the demo page: http://localhost:{int(settings.get('port', 8765))}/demo")
 
     # Keep the main thread alive until Ctrl+C
     try:

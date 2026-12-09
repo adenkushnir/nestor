@@ -27,6 +27,10 @@ PC on the same Wi-Fi.
 
 Nestor talks to the speaker over the Cast protocol on your local network (no Google account or cloud needed). It turns
 text into speech with Microsoft Edge neural voices and serves the audio from the PC so the speaker can play it.
+Everything it says can come through as a 1920s radio announcer (a little brisker and brighter, through a thin, gritty
+old wireless set with soft static); Claude Desktop switches it on and off. While it's on, every line (answers and
+his short "Yes boss?" clips too) waits for its radio version; only if that fails does the line go out in his normal
+voice, so he's never silent.
 
 ## Setup (Windows, Git Bash)
 
@@ -492,6 +496,52 @@ The pictures, the hare's poses and the Selawik font are in `nestor/pages/wall/`,
 (`cardkit.js` and `cardkit.css`), which Claude Desktop's card previews use too. The page asks `/wall/state` for its
 data every 20 seconds, and follows `/wall/live` (John, what's ringing, the night clock, timers) as it changes.
 
+## The laptop demo
+
+Nestor can run on a Windows laptop by itself, with no speaker, board, lights, Spotify or phone, to show what it does.
+With `demo: true` in `config.yaml`:
+
+- it speaks through the laptop's own speakers, and its web server only answers the laptop itself;
+- the weather at home, the trains (a made-up Harbor Line from Elmwood to Harbor Street), the music (songs on the Now
+  playing card, with no sound) and Datebook (a made-up week, with a pretend phone that does what John and the wall ask
+  straight away) are stand-ins;
+- everything else is real: John's answers from Claude, his cards, the weather in other cities, scores and web
+  searches. The lights are left out of what John knows.
+
+Use a separate copy of the repo for it: the demo writes its made-up week into `data/` each time it starts, over
+whatever Datebook sent before, and forgets what was crossed off.
+
+```bash
+.venv/Scripts/python -m pip install time-machine
+```
+
+A `config.yaml` for the demo:
+
+```yaml
+demo: true
+home_location: "Elmwood"
+train_from: "EW"
+train_to: "HS"
+john: true
+govee: false
+spotify: false
+github_watch: false
+```
+
+`.env` needs `ANTHROPIC_API_KEY` for John's answers. With `speech_to_text: openai` and an `OPENAI_API_KEY` he hears
+through OpenAI; without the key he hears with Whisper on the laptop. Journeys need `GOOGLE_MAPS_KEY`, and John says so
+when it's missing.
+
+Start it with `.venv/Scripts/python -m nestor` and open `http://localhost:8765/demo`:
+
+- **The wall** at its real size, with a time slider, jump buttons from Dawn to Bedtime and a button for each weather
+  under it. The demo's clock is the whole program's clock, so the light, the night clock, reminders and the briefing
+  all follow the time you pick.
+- **A chat with John** beside it: type, hold the talk button (or the space bar), or switch on "Hey John". What's said
+  either way shows in the chat, and follow-ups carry over between them.
+
+The demo's code is in `nestor/demo/` and its page in `nestor/pages/demo/`.
+
 ## Claude Code and Claude Desktop
 
 Claude Code and the Claude Desktop app on this PC can use Nestor's tools through `nestor_connector.py`, a small MCP
@@ -507,7 +557,24 @@ connector the Claude app starts by itself. A chat can then:
   (the previews stay in that chat). When the kit can't draw something, Claude asks before writing custom code, every
   time; custom code works at any size, is boxed in on the wall with no internet of its own, and gets the card's
   values, their history over the last week and its size from Nestor, with new values handed to it as they come
-  while it keeps running.
+  while it keeps running;
+- see what's broken and fix it, with the repair tools:
+  - `health`: every background job and data feed (weather, Datebook and its calendar, trains, Rutgers buses, music,
+    GitHub alerts, reminders, heads-ups, timers, wall cards, the board's heat, lights, Hey John, the speaker, the
+    wall) with its state, last success, last error and next run, like "weather: BROKEN. Last success Dec 7 6:00 AM.
+    Last error Dec 8 6:00 AM: 503 Service Unavailable from Open-Meteo";
+  - `logs`: the last lines of Nestor's log (`data/logs/nestor.log`), by job and by level, with keys, tokens and
+    passwords hidden;
+  - `refresh`: run a feed now (weather, trains, buses, music, GitHub, cards) and get its result or its error;
+  - `restart`: start one part again, reading `config.yaml` and `.env` afresh, or the whole service (only where the
+    board's service starts Nestor again; the chat waits and shows its health once it's back);
+  - `config_check`: which settings, keys and sign-ins are there, missing or were refused (never their values), and
+    whether `home_location` is a place the weather service knows;
+  - `clear_cache`: drop one feed's kept data (weather, buses, trains, cards, speech) so it's fetched fresh.
+
+  They only touch Nestor's own parts and its `data/` and `cache/` folders: no shell commands, no other files, no
+  secrets read out. Every fix is noted in `data/logs/repairs.log` and in the recent alerts ("Claude ran refresh on
+  weather"). John doesn't have these tools.
 
 John's memory stays John's: chats can't read or change it. The connector passes every call to Nestor's web API, so
 Nestor has to be running.
@@ -552,7 +619,7 @@ it. Everything is JSON.
 | `GET /music` | What's playing on Spotify: track, artists, album, album art URL, progress and device |
 | `GET /spotify/login` | Sign Nestor in to Spotify (open it in a browser on the PC) |
 | `GET /tools`, `POST /tools/<name>` | The connector's tools, and running one (body: its input) |
-| `GET /health` | Is Nestor running, and which speaker |
+| `GET /health` | Is Nestor running, which speaker, and since when |
 | `GET /screen` | The wall display's page (shown full-screen on the Tinker Board's 7-inch screen) |
 | `GET /wall/live` | The wall's live feed (Server-Sent Events): John's state, what's ringing, the sleeping period, the first alarm, timers and a bigger screen John opened |
 | `GET /wall/state` | Everything the wall shows: weather and sun times, the next event, Later today, list counts, trains, now playing and men's foil |
