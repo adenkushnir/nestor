@@ -1375,6 +1375,12 @@ function followLive() {
   feed.addEventListener("live", (event) => {
     const before = live;
     live = JSON.parse(event.data);
+
+    // A Nestor that started after this page loaded may have a newer page: load it
+    if (before.started && live.started && live.started !== before.started) {
+      location.reload();
+      return;
+    }
     wall.john = live.john;
     wall.ringing = Boolean(live.ringing);
     wall.sleeping = live.sleeping;

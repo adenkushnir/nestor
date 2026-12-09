@@ -8,6 +8,7 @@
 import datetime
 import os
 import threading
+from nestor import health
 from nestor import office
 from nestor import timers
 from nestor.config import DATA_DIR
@@ -227,7 +228,8 @@ def live_state(announcer, now=None):
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
             "big": big_request, "commands": commands, "tweaks": tweaks(now), "office": office.office_state(now),
-            "speaking": announcer.words_playing, "speech": announcer.words}
+            "speaking": announcer.words_playing, "speech": announcer.words,
+            "started": health.started.isoformat(timespec="seconds")}
 # The feed hears about every change to the timers and the ringing, and to John's office
 timers.listeners.append(poke)
 office.listeners.append(poke)

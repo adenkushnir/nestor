@@ -405,7 +405,8 @@ off with `spotify: false` in `config.yaml`.
 
 ## The wall display
 
-The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen in a kiosk. It has:
+The Tinker Board's 7-inch screen shows Nestor's page at `/screen`, full-screen in a kiosk. When Nestor has been
+restarted (after an update, say) the page loads itself again, so it's never left showing an older version. It has:
 
 - **The scene:** a glossy 3D rooftop garden in six lights (night, blue hour, morning, midday, golden hour, sunset),
   worked out from today's sunrise and sunset exactly as Datebook does, and a picture for every weather. Late at night
