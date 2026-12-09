@@ -83,8 +83,8 @@ def handle(event):
         tell_office(event, "working")
     elif event_name == "PreToolUse" and event.get("tool_name") == "AskUserQuestion":
         tell_office(event, "needs", asked(event))
-    elif event_name == "Notification" and event.get("notification_type") in ASKING:
-        tell_office(event, "needs", str(event.get("message") or ""))
+    elif event_name == "Notification" and event.get("notification_type") in ASKING and before != "needs":
+        tell_office(event, "needs", str(event.get("message") or ""))  # A question already up keeps its own words
     elif event_name == "Notification" and event.get("notification_type") == "idle_prompt" and before == "working":
         tell_office(event, "gone")  # Waiting at the prompt with no Stop: the turn was interrupted
     elif event_name == "PostToolUse" and before != "working":
