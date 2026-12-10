@@ -26,6 +26,9 @@ big_request = None  # The last bigger screen asked for: {"view": "week", "id": 3
 commands = []  # The last few commands for the wall, oldest first: {"action": "list", "args": {...}, "id": 7}
 command_id = 0
 KEPT_COMMANDS = 10
+LITE_WORDS = {"hot": "the lite look is on because the board is hot (85 °C; off again at 74 °C)",
+              "slow": "the lite look is on for 10 minutes because the frames couldn't keep up",
+              "forced": "the lite look is forced on (?lite=1)"}
 screen = {}  # What the wall last said it shows (see describe_screen), with "at", when it said so
 TWEAKS_PATH = os.path.join(DATA_DIR, "wall_tweaks.json")
 RAIL_CARDS = ("later", "trains", "foil", "music")  # The rail's cards that can be hidden for the day
@@ -148,6 +151,14 @@ def describe_screen(now=None):
         parts.append("hidden today: " + ", ".join(state["hidden"]))
     if state["flipped"]:
         parts.append("the Trains screen is flipped to the way back")
+
+    # The lite look holds the wall still: the chip is hot, the frames couldn't keep up, or it was asked for
+    if screen.get("lite"):
+        parts.append(LITE_WORDS.get(screen["lite"], "the lite look is on"))
+
+    # How smoothly it draws
+    if screen.get("fps"):
+        parts.append(f"drawing {screen['fps']} frames a second")
     return "On the wall: " + "; ".join(parts) + "."
 
 # Remember John's last wall action and the commands that undo it
