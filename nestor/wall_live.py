@@ -26,7 +26,7 @@ big_request = None  # The last bigger screen asked for: {"view": "week", "id": 3
 commands = []  # The last few commands for the wall, oldest first: {"action": "list", "args": {...}, "id": 7}
 command_id = 0
 KEPT_COMMANDS = 10
-LITE_WORDS = {"hot": "the lite look is on because the board is hot (80 °C; off again at 74 °C)",
+LITE_WORDS = {"hot": "the lite look is on because the board is hot (85 °C; off again at 74 °C)",
               "slow": "the lite look is on for 10 minutes because the frames couldn't keep up",
               "forced": "the lite look is forced on (?lite=1)"}
 screen = {}  # What the wall last said it shows (see describe_screen), with "at", when it said so

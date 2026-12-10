@@ -1,5 +1,5 @@
 # Watches the board's chip temperature: notes it in the log every 10 minutes and says once when it's running hot (the
-# wall already eases its animation from 80 °C, and 90 °C switches the board off)
+# wall already eases its animation from 85 °C, and 90 °C switches the board off)
 import datetime
 import logging
 import threading

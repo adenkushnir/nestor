@@ -104,7 +104,7 @@ let flashShown = "0";
 const FULL_FPS = Number(new URLSearchParams(location.search).get("fps")) || 30;  // frames a second (?fps= to measure)
 const LITE_FPS = 15;
 const LITE_FORCED = new URLSearchParams(location.search).get("lite");  // "1" or "0" forces lite on or off
-const HOT = 80;  // °C: the chip this hot turns lite on...
+const HOT = 85;  // °C: the chip this hot turns lite on...
 const COOL = 74;  // ...and back off once it's down to this
 const SLOW_FPS = 20;  // Fewer frames a second than this, twice in a row, turns lite on for a while
 const SLOW_CHECK_MS = 10000;
@@ -830,7 +830,7 @@ function liteCause() {
 
 // Hear the chip's temperature from Nestor (called by the cards with each update)
 function chipHeat(celsius) {
-  // Hot from 80 °C, cool again from 74 °C (no flicking back and forth in between)
+  // Hot from 85 °C, cool again from 74 °C (no flicking back and forth in between)
   if (celsius !== null && celsius >= HOT) {
     hot = true;
   } else if (celsius !== null && celsius <= COOL) {

@@ -503,7 +503,7 @@ restarted (after an update, say) the page loads itself again, so it's never left
   make yet are kept as ideas in `data/wall_cards.json`.
 - **When things go wrong:** if Nestor stops answering, the cards stay with their last information, dimmed, with
   "Reconnecting to Nestor…". The wall goes lite by itself (solid glass, only the hare and the weather moving, 15
-  frames a second) when the board's chip passes 80 °C or the frames can't keep up, and back when things recover.
+  frames a second) when the board's chip passes 85 °C or the frames can't keep up, and back when things recover.
   `?lite=1` or `?lite=0` on the page's address forces it.
 
 The pictures, the hare's poses and the Selawik font are in `nestor/pages/wall/`, with the cards' drawing kit
