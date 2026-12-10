@@ -1198,7 +1198,8 @@ function reportScreen() {
     big.open || "";
   const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
     cards: cardStack.slice().reverse().map((item) => item.card.name),
-    card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null};
+    card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null,
+    lite: liteCause()};
   const text = JSON.stringify(shown);
 
   // Only a change, or a minute gone by
@@ -1208,6 +1209,7 @@ function reportScreen() {
   reported = text;
   reportedAt = Date.now();
   shown.closes = big.open ? `closes in ${Math.max(0, Math.ceil((big.closesAt - Date.now()) / 1000))} s` : "";
+  shown.fps = Math.round(frameRate);  // Sent along, but a new rate alone doesn't make a report
   fetch("/wall/screen", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(shown),
     signal: AbortSignal.timeout(10000)}).catch(() => {});
 }
