@@ -197,7 +197,7 @@ def clashes(client, model, text, rules, skip_id=None):
 
 # John's built-in style in a few lines, for the top of the page (his full instructions are in brain.py)
 BUILT_IN = ("Warm, friendly noir: smooth and unhurried, a kind private eye who's seen it all",
-            "Calls you sir, boss or chief now and then, never with a comma before it",
+            "Calls you sir, boss, chief, pal, ace, partner, friend or Mister K now and then, with no comma before it",
             "One or two short sentences, said aloud: no lists, links or extras",
             "Answers only what was asked",
             "Reads misheard words as what you most likely said")
