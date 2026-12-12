@@ -16,8 +16,11 @@ const SPOTS = [
   {id: "pool", x: 302, y: 285, tall: 70},
   {id: "pergola", x: 362, y: 288, tall: 50}
 ];
-const IDLES = ["watch", "tie", "look"];
+const IDLES = ["watch", "tie", "look", "stand"];  // "stand" plays his resting pose's own video
 const WALK_FRAMES = ["cycle2-1", "cycle2-2", "cycle2-3", "cycle2-4", "cycle2-5", "cycle2-6", "cycle2-7", "cycle2-8"];
+const MOVE_FPS = 12;  // His video moves play this many frames a second
+const STRIDE_SHARE = 0.08;  // Each frame of a video stride moves him this share of his height (12 make a full cycle)
+const RESTING = ["stand", "sunglasses", "umbrella", "snow", "fog"];  // Poses whose video plays only now and then
 // The hare's poses: each cut-out's size at the standing height, and where his eyes are (fractions)
 const POSES = {standing: 230, poses: {
   "umbrella-watch": {"w": 144, "h": 262, "eyes": [[0.432, 0.31], [0.517, 0.304]]},
@@ -92,8 +95,11 @@ let glowShown = "";  // The state and night the glow was last drawn for (steady,
 const EDGES = [[0, 0, 800, 0], [800, 0, 800, 480], [800, 480, 0, 480], [0, 480, 0, 0]];
 const light = {name: "morning", from: "morning", to: "morning", mix: 0, late: 0};
 const hare = {x: 212, y: 300, tall: 72, facing: 1, spot: "tree", pose: "stand", fromPose: "stand", poseAt: 0,
-  walk: null, idle: null, nextActAt: 4000};
+  walk: null, idle: null, nextActAt: 4000, play: null, stride: 0};
 const images = {};
+let moves = {};  // His video moves by pose, from john-moves.json: frames, sheet cell, size, feet, eyes in each frame
+const sheets = {};  // The loaded sheets of frames for the outfit he's wearing
+let movesFor = null;  // The outfit whose sheets are loaded
 const poolMask = new Image();
 const fxBubbles = [];
 let particles = [];
@@ -259,6 +265,74 @@ function setPose(pose, now) {
   hare.fromPose = hare.pose;
   hare.pose = pose;
   hare.poseAt = now;
+
+  // A new pose plays its video once, then holds its still picture (his resting pose only plays now and then)
+  if (RESTING.includes(pose)) {
+    hare.play = null;
+  } else {
+    playMove(pose, now);
+  }
+}
+
+// The sheet of frames of a pose's video move, loaded the first time it's asked for; null until it's ready or if the
+// pose has none
+function sheetFor(pose) {
+  // Only poses with a video move have a sheet
+  if (!moves[pose]) {
+    return null;
+  }
+
+  // Not asked for yet: start loading it
+  if (!sheets[pose]) {
+    sheets[pose] = new Image();
+    sheets[pose].src = `screen/img/john-${pose}.webp`;
+  }
+  return sheets[pose].complete && sheets[pose].naturalWidth ? sheets[pose] : null;
+}
+
+// Have the video moves of the outfit he's wearing loading (and let the others go), so they're ready when he needs them
+function loadOutfitMoves() {
+  const dress = outfit();
+
+  // Same outfit as last time: nothing to do
+  if (dress === movesFor) {
+    return;
+  }
+  movesFor = dress;
+  const wanted = ["stand", "watch", "tie", "look", "listening", "thinking", "dozing"].map(poseFor);
+  wanted.push(dress === "sun" ? "sun-cycle" : "cycle");
+
+  // Let go of the sheets this outfit doesn't use
+  for (const pose of Object.keys(sheets)) {
+    // Not one of this outfit's
+    if (!wanted.includes(pose)) {
+      delete sheets[pose];
+    }
+  }
+
+  // Start loading the ones it does
+  for (const pose of wanted) {
+    sheetFor(pose);
+  }
+}
+
+// Play a pose's video move once from now; returns how long it lasts (0 if the pose has none ready)
+function playMove(pose, now) {
+  // A pose without a ready video stays still, and so does every pose in the lite look (like the office's clips)
+  if (wall.lite || !sheetFor(pose)) {
+    hare.play = null;
+    return 0;
+  }
+  hare.play = {pose, start: now};
+  return moves[pose].frames / MOVE_FPS * 1000;
+}
+
+// Start an idle moment: a pose held while its video plays once (3.5 seconds if it has none); "stand" is his resting
+// pose's own video
+function idleMoment(action, now) {
+  const pose = poseFor(action);
+  setPose(pose, now);
+  hare.idle = {pose: action, until: now + (playMove(pose, now) || 3500)};
 }
 
 // How long until he does something again: 20 to 40 seconds
@@ -275,6 +349,7 @@ function walkTo(spotId, now) {
   hare.facing = spot.x < hare.x ? -1 : 1;
   hare.spot = spotId;
   hare.idle = null;
+  hare.play = null;
 }
 
 // What he does at night: doze on the pool's rim when it's dry, or doze in his weather gear where he is
@@ -290,6 +365,7 @@ function night(now, fair) {
 // Decide what he does next: called every frame
 function direct(now) {
   const fair = byId(WEATHERS, wall.weather).fair;
+  loadOutfitMoves();
 
   // Something is ringing: he stops and taps his watch until it's stopped
   if (wall.ringing) {
@@ -334,8 +410,16 @@ function direct(now) {
     hare.y = hare.walk.fromY + (hare.walk.to.y - hare.walk.fromY) * progress;
     hare.tall = hare.walk.fromTall + (hare.walk.to.tall - hare.walk.fromTall) * progress;
     const travelled = hare.walk.distance * progress;
-    // Each stride moves him a set share of his height, so his feet stay planted
-    hare.pose = poseFor(WALK_FRAMES[Math.floor(travelled / (hare.tall * 0.12)) % WALK_FRAMES.length]);
+    const strides = outfit() === "sun" ? "sun-cycle" : "cycle";
+
+    // Each stride moves him a set share of his height, so his feet stay planted: the video strides once they've
+    // loaded (not in the lite look), else the drawn ones
+    if (!wall.lite && sheetFor(strides)) {
+      hare.pose = strides;
+      hare.stride = Math.floor(travelled / (hare.tall * STRIDE_SHARE)) % moves[strides].frames;
+    } else {
+      hare.pose = poseFor(WALK_FRAMES[Math.floor(travelled / (hare.tall * 0.12)) % WALK_FRAMES.length]);
+    }
     hare.fromPose = hare.pose;
 
     // Arrived: stand in his outfit
@@ -361,21 +445,21 @@ function direct(now) {
     hare.nextActAt = now + actGap();
   }
 
-  // Nothing going on: hold his outfit's pose, and on dry days pick the next thing to do when it's time
+  // Nothing going on: hold his outfit's pose, and pick the next thing to do when it's time
   if (!hare.idle) {
     setPose(poseFor("stand"), now);
 
-    // Time for something new, on dry days only
+    // Time for something new: on dry days a walk or an idle moment, on wet days his resting pose's video now and then
     if (fair && now > hare.nextActAt) {
       // Half the time a walk to another spot (not while a card is under the clock), otherwise an idle moment
       if (Math.random() < 0.5 && !wall.leftCard) {
         const others = SPOTS.filter((spot) => spot.id !== hare.spot);
         walkTo(others[Math.floor(Math.random() * others.length)].id, now);
       } else {
-        const idle = IDLES[Math.floor(Math.random() * IDLES.length)];
-        hare.idle = {pose: idle, until: now + 3500};
-        setPose(poseFor(idle), now);
+        idleMoment(IDLES[Math.floor(Math.random() * IDLES.length)], now);
       }
+    } else if (now > hare.nextActAt) {
+      idleMoment("stand", now);
     }
   }
 }
@@ -398,31 +482,14 @@ function eyeGlow() {
   return {colour: "190, 70, 255", strength: 0.45};
 }
 
-// Draw one pose of the hare onto a pen with a given opacity
-function drawPose(pen, pose, alpha, now) {
-  const image = images[pose];
-  const info = POSES.poses[pose];
-
-  // The picture has to have loaded
-  if (!image || !image.complete || !info) {
-    return;
-  }
-  const scale = hare.tall / POSES.standing;
-  const breathing = hare.walk ? 1 + Math.abs(Math.sin(now / 260 * Math.PI / 2)) * 0.015 :
-    1 + Math.sin(now / 900) * 0.006;
-  const height = info.h * scale * breathing;
-  const width = info.w * scale;
-  pen.save();
-  pen.globalAlpha = alpha;
-  pen.translate(hare.x, hare.y);
-  pen.scale(hare.facing, 1);
-  pen.drawImage(image, -width / 2, -height, width, height);
+// His LED eyes glowing over a picture of him drawn at left, top, width by height (eyes as shares of the picture)
+function drawEyes(pen, eyes, left, top, width, height) {
   const glow = eyeGlow();
 
-  // His LED eyes glow over the picture's eyes
-  for (const [eyeX, eyeY] of glow ? info.eyes : []) {
-    const x = -width / 2 + eyeX * width;
-    const y = -height + eyeY * height;
+  // Each eye he shows, when they're glowing
+  for (const [eyeX, eyeY] of glow ? eyes : []) {
+    const x = left + eyeX * width;
+    const y = top + eyeY * height;
     const radius = Math.max(1.2, hare.tall * 0.02);
     const shine = pen.createRadialGradient(x, y, 0, x, y, radius * 2.4);
     shine.addColorStop(0, `rgba(255, 255, 255, ${0.9 * glow.strength})`);
@@ -431,6 +498,66 @@ function drawPose(pen, pose, alpha, now) {
     pen.fillStyle = shine;
     pen.fillRect(x - radius * 2.4, y - radius * 2.4, radius * 4.8, radius * 4.8);
   }
+}
+
+// Which frame of a pose's video to show now: the stride he's on while walking, or how far a playing video has got;
+// -1 for the still picture (no video, not playing, or played to its end)
+function moveFrame(pose, now) {
+  const move = moves[pose];
+
+  // No video ready for this pose, or the lite look (stills only)
+  if (wall.lite || !sheetFor(pose)) {
+    return -1;
+  }
+
+  // Walking strides follow how far he's gone; a playing video follows the clock
+  if (move.walk) {
+    return hare.stride;
+  } else if (hare.play && hare.play.pose === pose) {
+    const played = Math.floor((now - hare.play.start) / 1000 * MOVE_FPS);
+    return played < move.frames ? played : -1;
+  }
+  return -1;
+}
+
+// Draw one pose of the hare onto a pen with a given opacity: a frame of its video while one plays, else its still
+// picture (breathing gently)
+function drawPose(pen, pose, alpha, now) {
+  const frameNumber = moveFrame(pose, now);
+  const scale = hare.tall / POSES.standing;
+  pen.save();
+  pen.globalAlpha = alpha;
+  pen.translate(hare.x, hare.y);
+  pen.scale(hare.facing, 1);
+
+  // A frame of video: cut from its sheet, with his feet where they stand
+  if (frameNumber >= 0) {
+    const move = moves[pose];
+    const [cellWidth, cellHeight] = move.cell;
+    const width = move.units[0] * scale;
+    const height = move.units[1] * scale;
+    const left = -move.feet[0] * width;
+    const top = -move.feet[1] * height;
+    pen.drawImage(sheets[pose], (frameNumber % move.across) * cellWidth, Math.floor(frameNumber / move.across) *
+      cellHeight, cellWidth, cellHeight, left, top, width, height);
+    drawEyes(pen, move.eyes[frameNumber] || [], left, top, width, height);
+    pen.restore();
+    return;
+  }
+  const image = images[pose];
+  const info = POSES.poses[pose];
+
+  // The still picture has to have loaded
+  if (!image || !image.complete || !info) {
+    pen.restore();
+    return;
+  }
+  const breathing = hare.walk ? 1 + Math.abs(Math.sin(now / 260 * Math.PI / 2)) * 0.015 :
+    1 + Math.sin(now / 900) * 0.006;
+  const height = info.h * scale * breathing;
+  const width = info.w * scale;
+  pen.drawImage(image, -width / 2, -height, width, height);
+  drawEyes(pen, info.eyes, -width / 2, -height, width, height);
   pen.restore();
 }
 
@@ -896,6 +1023,14 @@ function startScene() {
     images[pose].src = `screen/img/hare-${pose}.png`;
   }
   poolMask.src = "screen/img/pool-mask.png";
+
+  // His video moves' numbers (their sheets load per outfit); without them he keeps his still pictures
+  fetch("screen/img/john-moves.json").then((reply) => reply.json()).then((loaded) => {
+    moves = loaded;
+    movesFor = null;
+  }).catch(() => {
+    moves = {};
+  });
   updateLight();
   setInterval(updateLight, LIGHT_SECONDS * 1000);
   requestAnimationFrame(frame);

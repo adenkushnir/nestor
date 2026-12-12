@@ -4,7 +4,7 @@ import json
 import os
 import sys
 from pathlib import Path
-SPENDING_CAP = 20.00  # dollars, across every run (raised to 15 for the hare's poses, then 20)
+SPENDING_CAP = 35.00  # dollars, across every run (raised to 15 for the hare's poses, then 20, then 30 and 35 for video)
 GUESS_PER_PICTURE = 0.15  # Google doesn't report a price; check AI Studio's usage page for the real one
 MODEL = "gemini-nano-banana-2.1"
 ASPECT = "3:2"  # cropped to the screen's 5:3 later
