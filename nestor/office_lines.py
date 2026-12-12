@@ -29,14 +29,26 @@ RADIO = [
     "Don't touch that dial. Seriously. It's the only one I've got."
 ]
 NEEDS = ["Phone's for you boss. It's Claude, about {project}.", "Boss, Claude's on the line. Something about {project}.",
-         "Claude needs a word chief. {project}."]
-DONE = ["{project}'s done sir.", "Case closed chief. {project} is finished.", "Claude wrapped up {project} boss."]
-WORKING = ["Claude's on {project} chief. {time} in.", "Still working {project} boss. {time} so far."]
-FINISHED = ["{project}'s done sir. Finished at {time}.", "{project} closed at {time} chief."]
-QUIET = ["Nothing running boss. Claude's gone home.", "Quiet night chief. Not a case on the desk."]
-QUIET_AFTER = ["All quiet sir. {project} closed at {time}.", "Nothing open boss. Last one out was {project}, at {time}."]
-LAMP = ["I do my best thinking in the dark boss.", "Saves on the electric bill chief.", "Easy on the eyes sir."]
-NOBODY = ["Nobody on the line boss.", "Just the dial tone chief."]
+         "Claude needs a word chief. {project}.", "Line one's for you Mister K. Claude, about {project}.",
+         "Claude's asking for you pal. It's {project}.", "Pick up ace. Claude's stuck on {project}.",
+         "Claude could use you partner. {project}.", "You're wanted friend. Claude, about {project}."]
+DONE = ["{project}'s done sir.", "Case closed chief. {project} is finished.", "Claude wrapped up {project} boss.",
+        "{project}'s all yours Mister K.", "That's a wrap on {project} pal.", "Claude cracked {project} ace.",
+        "{project}'s in the bag partner.", "Good news friend. {project} is finished."]
+WORKING = ["Claude's on {project} chief. {time} in.", "Still working {project} boss. {time} so far.",
+           "Claude's hard at {project} Mister K. {time} in.", "Still on {project} pal. {time} and counting.",
+           "Claude's digging into {project} partner. {time} so far."]
+FINISHED = ["{project}'s done sir. Finished at {time}.", "{project} closed at {time} chief.",
+            "{project} wrapped at {time} ace.", "{project}'s finished friend. It was {time}."]
+QUIET = ["Nothing running boss. Claude's gone home.", "Quiet night chief. Not a case on the desk.",
+         "Not a thing Mister K. Claude's off the clock.", "All quiet pal. Even the phone's bored.",
+         "Slow night partner. Nothing doing."]
+QUIET_AFTER = ["All quiet sir. {project} closed at {time}.", "Nothing open boss. Last one out was {project}, at {time}.",
+               "Nothing doing ace. {project} wrapped at {time}.", "All clear friend. {project} closed at {time}."]
+LAMP = ["I do my best thinking in the dark boss.", "Saves on the electric bill chief.", "Easy on the eyes sir.",
+        "Never liked the spotlight Mister K.", "Sets the mood partner."]
+NOBODY = ["Nobody on the line boss.", "Just the dial tone chief.", "Wrong number pal.", "Line's dead ace.",
+          "They hung up friend."]
 radio_left = []  # The radio lines not heard yet in this round (each is said once before any comes again)
 
 # One of a few ways to say something, with its blanks filled in

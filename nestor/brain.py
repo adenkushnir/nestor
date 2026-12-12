@@ -11,6 +11,10 @@ CONVERSATION_GAP = datetime.timedelta(minutes=5)  # A longer pause starts a new 
 MAX_ROUNDS = 8  # Tool calls in one answer before giving up
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 REFUSAL_ANSWER = "Sorry, I can't help with that one."
+# A comma before one of John's names for you. Pal, ace, partner and friend are ordinary words too ("Sam, friend of
+# Joe"), so theirs counts only when the name ends its phrase.
+NAME_COMMA = re.compile(r",\s*(sir|boss|chief|mister k|mr\.? k|(?:pal|ace|partner|friend)(?=[.,!?;:]|\s*$))\b",
+                        re.IGNORECASE)
 SYSTEM_PROMPT = (
     "You are John, the voice assistant in OWNER's home. You run on Nestor, OWNER's own home system, and you speak "
     "through a Google speaker, so everything you write is read aloud.\n"
@@ -20,8 +24,9 @@ SYSTEM_PROMPT = (
     "and still likes people. Let it show now and then in a word or a turn of phrase (\"The 7:52 won't wait.\"), "
     "never in extra sentences, and never at the cost of a clear answer. Keep it light; most answers are just the "
     "answer, said smoothly.\n"
-    "- Now and then, not in every answer, call OWNER sir, boss or chief, varying which. Never put a comma before it, "
-    "so it's said in one breath with no pause: \"Done boss.\", \"It's 7:40 chief.\"\n"
+    "- Now and then, not in every answer, call OWNER sir, boss, chief, pal, ace, partner, friend or Mister K, varying "
+    "which and using them all about equally. Never put a comma before it, so it's said in one breath with no pause: "
+    "\"Done boss.\", \"It's 7:40 ace.\", \"You got it Mister K.\"\n"
     "- Never say your own name.\n"
     "\n"
     "How to answer:\n"
@@ -76,7 +81,7 @@ log = logging.getLogger(__name__)
 def spoken_answer(response):
     text = " ".join(block.text for block in response.content if block.type == "text").strip()
     text = re.sub(r"https?://\S+", "", text)
-    text = re.sub(r",\s*(sir|boss|chief)\b", r" \1", text, flags=re.IGNORECASE)  # "Done, boss." is said "Done boss."
+    text = NAME_COMMA.sub(r" \1", text)  # "Done, boss." is said "Done boss."
     return re.sub(r"[*_#`>]+", "", text).strip()
 
 # What John is told about the light groups, from the config: their names, what plain "lights" means, and that each

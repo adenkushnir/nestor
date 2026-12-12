@@ -11,11 +11,14 @@ from nestor.storage import write_json
 # The clips, as one line each with no comma before the title, so they're said in one breath
 CLIPS = {
     "start": ["Yes boss?", "Go on.", "Talk to me chief.", "I'm listening.", "Yes sir?", "What'll it be?",
-              "Go ahead boss.", "Let's hear it."],
+              "Go ahead boss.", "Let's hear it.", "Yes Mister K?", "What's up pal?", "I'm all ears partner.",
+              "Talk to me ace.", "Go ahead friend."],
     "thinking": ["One sec chief.", "Let me look into that.", "Give me a moment.", "Hang on sir.", "Checking.",
-                 "Bear with me boss.", "Let me dig into it."],
+                 "Bear with me boss.", "Let me dig into it.", "One sec Mister K.", "Hang on pal.", "I'm on it partner.",
+                 "Give me a moment ace.", "Bear with me friend."],
     "missed": ["Didn't catch that boss.", "Say again chief?", "Come again?", "One more time sir?",
-               "Didn't quite get that."],
+               "Didn't quite get that.", "Say again Mister K?", "One more time pal?", "Didn't catch that partner.",
+               "Come again ace?", "Once more friend?"],
 }
 MP3_BYTES_PER_SECOND = 6000  # Edge voices come as 48 kbit/s mp3
 LENGTHS_PATH =os.path.join(CACHE_DIR, "clip-lengths.json")  # Clip file name: seconds until its last word ends
