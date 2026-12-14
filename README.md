@@ -107,7 +107,7 @@ alias tell='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/te
 `hooks/claude_code.py` tells [John's office](#the-wall-display) on the wall what each Claude Code session is doing: a
 tab shows it working and John types, his phone rings when Claude asks you a question or waits for you to allow
 something, and when a reply that took longer than `claude_min_minutes` (1 by default) is done John says so on the
-speaker ("Claude wrapped up Red Piste boss. Took 4 minutes."). Shorter replies finish without a word. Once Claude has
+speaker ("Claude wrapped up Red Piste boss."). Shorter replies finish without a word. Once Claude has
 worked for a minute, or as soon as it needs you, the office opens on the wall by itself, and it goes back to the wall a
 minute after every session is done (an office you opened or closed yourself is left alone). Add the hook to
 `~/.claude/settings.json`:
