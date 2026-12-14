@@ -72,7 +72,7 @@ def set_session(session_id, project, state, question="", min_seconds=None, now=N
 
             # A quick turn you were watching ends without a word
             if min_seconds is None or took >= min_seconds:
-                news = office_lines.news_line("done", project, took)
+                news = office_lines.news_line("done", project)
         elif state == "needs" and (not before or before["state"] != "needs"):
             news = office_lines.news_line("needs", project)
     changed()

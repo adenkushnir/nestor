@@ -62,14 +62,12 @@ def radio_line(clock):
         radio_left.extend(random.sample(RADIO, len(RADIO)))
     return radio_left.pop().format(time=clock)
 
-# Claude's news as it happens: it needs you in a project, or it finished one (with how long the turn took, past a
-# minute)
-def news_line(state, project, seconds=0):
+# Claude's news as it happens: it needs you in a project, or it finished one
+def news_line(state, project):
     # Needing you, or done
     if state == "needs":
         return one_of(NEEDS, project=project)
-    took = f" Took {spoken_duration(seconds)}." if seconds >= 60 else ""
-    return one_of(DONE, project=project) + took
+    return one_of(DONE, project=project)
 
 # A line about one session: what Claude is on and for how long, that it waits for you, or when it finished
 def session_line(state, project, seconds, clock):
