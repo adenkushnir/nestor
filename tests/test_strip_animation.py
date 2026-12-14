@@ -174,6 +174,15 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(razer[1][5], 15)
         self.assertIn(STRIP, self.lights.streaming)
 
+    # A strip whose stream just started isn't checked for changes from other apps until it has settled (it reports
+    # its old look for a moment)
+    def test_settles_before_checks(self):
+        self.lights.strikes[STRIP] = 1
+        self.lights.set_mood(dict(MOOD, animation={"pattern": "band"}), "the wall")
+        self.lights.stream_frame(self.lights.moods[0]["started"], set())
+        self.assertNotIn(STRIP, self.lights.strikes)
+        self.assertGreater(self.lights.checked[STRIP] - govee.time.time(), govee.STREAM_SETTLE_SECONDS - 1)
+
     # Leaving the mood (a plain colour) switches the stream off
     def test_leaving_stops_stream(self):
         self.lights.set_mood(dict(MOOD, animation={"pattern": "wave"}), "the wall")

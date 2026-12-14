@@ -24,6 +24,8 @@ MOODS_PATH = os.path.join(DATA_DIR, "moods.json")
 SCAN_EVERY_SECONDS = 600
 FRAME_SECONDS = 0.25  # How often an animated mood changes (a few messages a second per light)
 STREAM_SECONDS = 0.05  # How often a strip playing a segment animation gets a new frame (20 a second)
+STREAM_SETTLE_SECONDS = 2.0  # A strip whose stream just started is left this long before it's checked (it reports
+# its old look for up to about 0.6 seconds while the stream floods it)
 SEGMENT_COUNTS = {"H618C": 15}  # Light models whose segments Nestor colours one by one
 STATUS_WAIT_SECONDS = 0.8  # How long to wait for the lights to say what they're showing
 QUICK_WAIT_SECONDS = 0.4  # The same, for the look Nestor takes before each change it sends
@@ -441,6 +443,8 @@ class GoveeLights:
         self.show(ip, colors[0], mood.get("brightness", 70))
         self.send(ip, "razer", {"pt": razer_packet(0xB1, [1])})
         self.streaming.add(ip)
+        self.strikes.pop(ip, None)
+        self.checked[ip] = time.time() + STREAM_SETTLE_SECONDS  # Its next check waits until it has settled
 
     # Switch the fast stream off on these lights (each goes back to its plain look)
     def stop_streaming(self, ips):
