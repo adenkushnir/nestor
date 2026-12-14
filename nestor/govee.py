@@ -26,6 +26,7 @@ FRAME_SECONDS = 0.25  # How often an animated mood changes (a few messages a sec
 STREAM_SECONDS = 0.05  # How often a strip playing a segment animation gets a new frame (20 a second)
 STREAM_SETTLE_SECONDS = 2.0  # A strip whose stream just started is left this long before it's checked (it reports
 # its old look for up to about 0.6 seconds while the stream floods it)
+STREAM_REPEAT_SECONDS = 1.0  # How often a streaming strip is told again to take the stream (it can drop out of it)
 SEGMENT_COUNTS = {"H618C": 15}  # Light models whose segments Nestor colours one by one
 STATUS_WAIT_SECONDS = 0.8  # How long to wait for the lights to say what they're showing
 QUICK_WAIT_SECONDS = 0.4  # The same, for the look Nestor takes before each change it sends
@@ -174,6 +175,7 @@ class GoveeLights:
         self.glow_fade = None  # (when it started, seconds) while the glow dims through a follow-up window
         self.places = dict(places or {})
         self.streaming = set()  # Strips the fast stream is on for now
+        self.stream_told = {}  # IP address: when a streaming strip was last told to take the stream
         self.stream_lock = threading.Lock()  # Held while a strip's stream is switched on, off or sent a frame
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -442,6 +444,7 @@ class GoveeLights:
         colors = [color for color in (parse_color(text) for text in mood["colors"]) if color] or [NAMED_COLORS["white"]]
         self.show(ip, colors[0], mood.get("brightness", 70))
         self.send(ip, "razer", {"pt": razer_packet(0xB1, [1])})
+        self.stream_told[ip] = time.time()
         self.streaming.add(ip)
         self.strikes.pop(ip, None)
         self.checked[ip] = time.time() + STREAM_SETTLE_SECONDS  # Its next check waits until it has settled
@@ -454,6 +457,7 @@ class GoveeLights:
             for ip in set(ips) & self.streaming:
                 self.send(ip, "razer", {"pt": razer_packet(0xB1, [0])})
                 self.streaming.discard(ip)
+                self.stream_told.pop(ip, None)
 
     # Background loop: 20 times a second, the strips playing an animation get their next frame
     def stream_animations(self):
@@ -491,6 +495,11 @@ class GoveeLights:
                     continue
                 elif ip not in self.streaming:
                     self.start_streaming(ip, entry["mood"])
+                elif time.time() - self.stream_told.get(ip, 0) >= STREAM_REPEAT_SECONDS:
+                    # Told again now and then, since the strip can drop the stream (the plain look sent just before
+                    # it can land after it) and would then sit on that plain look
+                    self.send(ip, "razer", {"pt": razer_packet(0xB1, [1])})
+                    self.stream_told[ip] = time.time()
                 data = [0, count] + [part for color in colors for part in color]
                 self.send(ip, "razer", {"pt": razer_packet(0xB0, data)})
 
@@ -581,9 +590,11 @@ class GoveeLights:
                          all(abs(shown - sent_part) <= COLOR_SLACK for shown, sent_part in zip(color, frame[1]))
                          for frame in recent)
         same_brightness = any(abs(brightness - frame[2]) <= BRIGHTNESS_SLACK for frame in recent)
-        # Lights showing Nestor's colours keep reporting the same white setting; a new one means an app set white
-        same_white = (any(frame[3] or frame[1] is None for frame in recent) or
-                      self.kelvins.setdefault(ip, kelvin) == kelvin)
+        # Lights showing Nestor's colours keep reporting the same white setting; a new one means an app set white. No
+        # white setting is always right, and only a look that otherwise matches is remembered (a stray reading once
+        # pinned here made every later check fail)
+        same_white = (any(frame[3] or frame[1] is None for frame in recent) or not kelvin or
+                      (same_color and same_brightness and self.kelvins.setdefault(ip, kelvin) == kelvin))
         return same_color and same_brightness and same_white
 
     # Look at lights Nestor is about to change, and return the ones it may change now. A light showing something
@@ -602,6 +613,9 @@ class GoveeLights:
             else:
                 self.strikes[ip] = self.strikes.get(ip, 0) + 1
                 allowed.discard(ip)
+                log.info("The %s shows %s, which Nestor didn't send (look %d of %d)",
+                         " and ".join(self.group_names(self.group_ips(ip))) or ip, describe_status(status),
+                         self.strikes[ip], CHANGE_STRIKES)
 
             # Twice in a row: it was changed elsewhere
             if self.strikes.get(ip, 0) >= CHANGE_STRIKES:
