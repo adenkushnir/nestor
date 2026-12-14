@@ -183,6 +183,28 @@ class StreamTests(unittest.TestCase):
         self.assertNotIn(STRIP, self.lights.strikes)
         self.assertGreater(self.lights.checked[STRIP] - govee.time.time(), govee.STREAM_SETTLE_SECONDS - 1)
 
+    # A streaming strip is told again to take the stream now and then, in case it dropped out of it
+    def test_stream_told_again(self):
+        self.lights.set_mood(dict(MOOD, animation={"pattern": "band"}), "the wall")
+        self.lights.stream_frame(self.lights.moods[0]["started"], set())
+        self.sent()
+        self.lights.stream_frame(self.lights.moods[0]["started"] + 0.05, set())
+        commands = [base64.b64decode(data["pt"])[3] for _, command, data in self.sent() if command == "razer"]
+        self.assertEqual(commands, [0xB0])
+        self.lights.stream_told[STRIP] -= govee.STREAM_REPEAT_SECONDS
+        self.lights.stream_frame(self.lights.moods[0]["started"] + 0.1, set())
+        commands = [base64.b64decode(data["pt"])[3] for _, command, data in self.sent() if command == "razer"]
+        self.assertEqual(commands, [0xB1, 0xB0])
+
+    # A stray white reading that doesn't match isn't remembered, so the strip's own look still matches afterwards
+    def test_stray_white_not_remembered(self):
+        self.lights.remember_sent(STRIP, (232, 131, 74), 85)
+        shown = {"onOff": 1, "brightness": 85, "color": {"r": 232, "g": 131, "b": 74}, "colorTemInKelvin": 0}
+        stray = dict(shown, color={"r": 255, "g": 90, "b": 0}, colorTemInKelvin=2700)
+        self.assertFalse(self.lights.matches_sent(STRIP, stray))
+        self.assertTrue(self.lights.matches_sent(STRIP, shown))
+        self.assertTrue(self.lights.matches_sent(STRIP, shown))
+
     # Leaving the mood (a plain colour) switches the stream off
     def test_leaving_stops_stream(self):
         self.lights.set_mood(dict(MOOD, animation={"pattern": "wave"}), "the wall")
