@@ -163,7 +163,8 @@ def tool_definitions():
               "effect": {"type": "string", "enum": list(govee.EFFECTS)},
               "speed": {"type": "string", "enum": list(govee.SPEEDS)},
               "brightness": {"type": "integer", "description": "1 to 100"},
-              "animation": ANIMATION}),
+              "animation": ANIMATION},
+             strict=False),  # not strict: with the animation field, the two mood tools made John's tool grammar too big
         tool("adjust_mood", "Tweak the mood showing now (\"warmer\", \"slower\", \"more purple\", \"dimmer\") "
              "instead of making a new one. Only what changes is set.",
              {"lights": WHICH_LIGHTS,
@@ -173,7 +174,8 @@ def tool_definitions():
               "brightness": {"type": "integer", "description": "1 to 100; 0 to keep"},
               "name": {"type": "string", "description": "A new fun name if it changed a lot; empty to keep"},
               "animation": {"type": "string", "description": "A new strip animation as JSON (written as in "
-                            "preview_mood); \"\" to keep it; \"none\" to take it away"}}),
+                            "preview_mood); \"\" to keep it; \"none\" to take it away"}},
+             strict=False),  # not strict, like preview_mood: Nestor fills in and checks its inputs itself
         tool("save_mood", "Save the mood showing now under a name, to use again later.",
              {"name": TEXT, "lights": WHICH_LIGHTS}),
         tool("list_moods", "List the saved moods with their colours and effects."),
@@ -706,18 +708,24 @@ class JohnTools:
                               arguments["lights"])
             return json.dumps({"done": True})
         elif name == "preview_mood":
-            mood = {key: arguments[key] for key in ("name", "colors", "effect", "speed", "brightness")}
+            # Not a strict tool, so anything missing or unknown gets the usual default
+            mood = {"name": str(arguments.get("name") or "New look"), "colors": list(arguments.get("colors") or []),
+                    "effect": arguments.get("effect") if arguments.get("effect") in govee.EFFECTS else "steady",
+                    "speed": arguments.get("speed") if arguments.get("speed") in govee.SPEEDS else "medium",
+                    "brightness": int(arguments.get("brightness") or 70)}
             animation = str(arguments.get("animation") or "").strip()
 
             # A strip animation is checked before anything changes
             if animation:
                 mood["animation"] = strip_animation.check_animation(animation, lights.places)
-            lights.set_mood(mood, arguments["lights"])
+            lights.set_mood(mood, arguments.get("lights", ""))
             self.showed_look = True
             return json.dumps({"showing": mood["name"]})
         elif name == "adjust_mood":
-            changes = {key: arguments[key] for key in ("colors", "name", "brightness") if arguments[key]}
-            changes.update({key: arguments[key] for key in ("effect", "speed") if arguments[key] != "keep"})
+            # Not a strict tool: only what's given (and known) changes
+            changes = {key: arguments[key] for key in ("colors", "name", "brightness") if arguments.get(key)}
+            changes.update({key: arguments[key] for key, known in (("effect", govee.EFFECTS), ("speed", govee.SPEEDS))
+                            if arguments.get(key) in known})
             animation = str(arguments.get("animation") or "").strip()
 
             # A new animation (checked first), none to take it away, or nothing to keep it
@@ -725,7 +733,7 @@ class JohnTools:
                 changes["animation"] = None
             elif animation:
                 changes["animation"] = strip_animation.check_animation(animation, lights.places)
-            mood = lights.adjust_mood(changes, arguments["lights"])
+            mood = lights.adjust_mood(changes, arguments.get("lights", ""))
             self.showed_look = True
             return json.dumps({"showing": mood})
         elif name == "save_mood":
