@@ -193,7 +193,8 @@ function fitRail() {
   const rail = document.getElementById("rail");
   const later = rail.querySelector('[data-open="days"]');
   const needed = () => [...rail.children].filter((child) => child !== later && child.style.display !== "none")
-    .reduce((total, child) => total + Math.max(child.getBoundingClientRect().height, child.scrollHeight) + RAIL_GAP,
+    .reduce((total, child) => total + Math.max(child.getBoundingClientRect().height / screenScale, child.scrollHeight) +
+      RAIL_GAP,
       later ? LATER_LEAST : -RAIL_GAP);  // the cards' own heights (squeezed or not) and Later today's least
 
   // One at a time while it doesn't fit
@@ -207,7 +208,7 @@ function fitRail() {
   }
 
   // Later today needs room for a line or two
-  if (later && later.getBoundingClientRect().height < LATER_LEAST) {
+  if (later && later.getBoundingClientRect().height / screenScale < LATER_LEAST) {
     later.style.display = "none";
   }
 }
@@ -223,15 +224,19 @@ function slotBox(slot, size) {
   if (RAIL_SLOTS.includes(slot)) {
     const space = document.querySelector(`#rail [data-slot="${slot}"]`);
     const box = space && space.getBoundingClientRect();
-    const fits = box && box.top + height <= document.getElementById("rail").getBoundingClientRect().bottom + 1;
-    return fits ? [box.left - screen.left, box.top - screen.top, box.width, height] : null;
+    const railBottom = document.getElementById("rail").getBoundingClientRect().bottom;
+    const fits = box && box.top + height * screenScale <= railBottom + 1;
+    return fits ? [(box.left - screen.left) / screenScale, (box.top - screen.top) / screenScale, box.width / screenScale,
+      height] : null;
   } else if (slot === "top_left" && leftCard) {
     const clock = document.getElementById("clockblock").getBoundingClientRect();
-    const top = Math.min(clock.bottom + 8, leftCard.getBoundingClientRect().top - 8 - height);
-    return [clock.left - screen.left, top - screen.top, width, height];
+    const nextTop = leftCard.getBoundingClientRect().top;
+    const top = Math.min(clock.bottom + 8 * screenScale, nextTop - (8 + height) * screenScale);
+    return [(clock.left - screen.left) / screenScale, (top - screen.top) / screenScale, width, height];
   } else if (slot === "next" && leftCard && !slotHidden(slot)) {
     const box = leftCard.getBoundingClientRect();
-    return [box.left - screen.left, box.bottom - screen.top - height, box.width, height];
+    return [(box.left - screen.left) / screenScale, (box.bottom - screen.top) / screenScale - height,
+      box.width / screenScale, height];
   }
   return null;
 }
@@ -508,8 +513,8 @@ function wallLayout() {
   const screen = document.getElementById("screen").getBoundingClientRect();
   const box = (element) => {
     const found = element.getBoundingClientRect();
-    return [Math.round(found.left - screen.left), Math.round(found.top - screen.top), Math.round(found.width),
-      Math.round(found.height)];
+    return [Math.round((found.left - screen.left) / screenScale), Math.round((found.top - screen.top) / screenScale),
+      Math.round(found.width / screenScale), Math.round(found.height / screenScale)];
   };
   const rail = [...document.querySelectorAll("#rail > *")].filter((element) => element.style.display !== "none")
     .map((element) => [element.dataset.open || `slot:${element.dataset.slot}`].concat(box(element)));

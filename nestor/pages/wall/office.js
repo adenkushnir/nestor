@@ -662,7 +662,7 @@ function officeTap(event) {
 // Return true if a tap landed on the hare out on the roof (with a little room around him for a finger)
 function overHare(event) {
   const box = document.getElementById("screen").getBoundingClientRect();
-  const x = event.clientX - box.left;
-  const y = event.clientY - box.top;
+  const x = (event.clientX - box.left) / screenScale;
+  const y = (event.clientY - box.top) / screenScale;
   return !wall.night && Math.abs(x - hare.x) <= 40 && y >= hare.y - hare.tall - 20 && y <= hare.y + 16;
 }
