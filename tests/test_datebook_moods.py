@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 from nestor import datebook
 from nestor import govee
+from nestor import john_tools
 from nestor import mood_chat
 MOOD = {"name": "Ember Lounge", "colors": ["#ff7a2e", "#7a1e5a"], "effect": "drift", "speed": "slow",
         "brightness": 55}
@@ -104,17 +105,32 @@ class MoodChatTests(unittest.TestCase):
         self.assertEqual(mood_chat.read_reply(self.response("Here you go.")),
                          {"reply": "Here you go.", "choices": [], "done": False})
 
-    # The chat's looks always go to the designer's lights, and a failing tool becomes an error result
+    # Looks go to the designer's lights unless Claude names others, a save is noted, and a failing tool becomes an
+    # error result
     def test_run_tool_lights(self):
         chat = mood_chat.MoodChat.__new__(mood_chat.MoodChat)
         chat.tools = mock.Mock()
         chat.tools.call.return_value = '{"showing": "Ember Lounge"}'
-        block = SimpleNamespace(id="t1", name="preview_mood", input=dict(MOOD, lights="living room"))
-        result = chat.run_tool(block, "wall")
+        state = {"lights": "wall", "saved": ""}
+        unnamed = SimpleNamespace(id="t1", name="preview_mood", input=dict(MOOD, lights=""))
+        result = chat.run_tool(unnamed, state)
         self.assertEqual(chat.tools.call.call_args[0][1]["lights"], "wall")
         self.assertEqual(result["content"], '{"showing": "Ember Lounge"}')
+        named = SimpleNamespace(id="t2", name="set_lights", input={"lights": "living room", "power": "off"})
+        chat.run_tool(named, state)
+        self.assertEqual(chat.tools.call.call_args[0][1]["lights"], "living room")
+        chat.run_tool(SimpleNamespace(id="t3", name="save_mood", input={"name": "Ember Den", "lights": ""}), state)
+        self.assertEqual(state["saved"], "Ember Den")
         chat.tools.call.side_effect = ValueError("no lights")
-        self.assertTrue(chat.run_tool(block, "wall")["is_error"])
+        self.assertTrue(chat.run_tool(unnamed, state)["is_error"])
+
+    # The chat has every light tool Claude Desktop has
+    def test_every_light_tool(self):
+        connector = {tool["name"] for tool in john_tools.connector_tool_definitions()}
+        lights = {"set_lights", "preview_mood", "adjust_mood", "save_mood", "list_moods", "lights_status", "use_mood",
+                  "mood_asks_colors", "delete_mood", "rename_mood"}
+        self.assertTrue(lights <= connector)
+        self.assertEqual(set(mood_chat.CHAT_TOOLS), lights)
 
     # Chats are kept by id; an unknown id starts a new one
     def test_chat_ids(self):
