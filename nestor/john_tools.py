@@ -190,6 +190,10 @@ def tool_definitions():
              "keeps its effect, speed and brightness), e.g. \"make Movie Time ask for colours\".",
              {"name": TEXT, "ask": {"type": "boolean"}}),
         tool("delete_mood", "Delete a saved mood by its name.", {"name": TEXT}),
+        tool("rename_mood", "Give a saved mood a new name (it keeps its look).",
+             {"name": {"type": "string", "description": "The mood's name now"},
+              "new_name": {"type": "string", "description": "Its new name"}},
+             strict=False),  # not strict: keeps John's tool grammar small; Nestor checks the names itself
         tool("play_music", "Play music on Spotify on the user's phone or laptop (not the speaker): a song, artist, "
              "album or one of their playlists by name. With an empty query it resumes, or moves the music to the "
              "named device.",
@@ -501,7 +505,7 @@ class JohnTools:
         elif name == "next_trains":
             return self.next_trains(arguments["from_station"], arguments["to_station"], arguments["reverse"])
         elif name in ("set_lights", "preview_mood", "adjust_mood", "save_mood", "list_moods", "use_mood",
-                      "delete_mood", "lights_status", "mood_asks_colors"):
+                      "delete_mood", "rename_mood", "lights_status", "mood_asks_colors"):
             return self.lights(name, arguments)
         elif name in ("play_music", "music_control"):
             return self.music(name, arguments)
@@ -679,12 +683,18 @@ class JohnTools:
 
         # Saved moods are kept even without lights; showing anything needs them
         if name == "list_moods":
+            # The phone's Moods list also needs the saved colours, brightness and when it was saved
             return json.dumps([dict({"name": mood["name"], "colors": "asked each time" if mood.get("ask_colors") else
-                                     mood["colors"], "effect": mood["effect"], "speed": mood["speed"]},
+                                     mood["colors"], "effect": mood["effect"], "speed": mood["speed"],
+                                     "brightness": mood.get("brightness", 70), "saved_colors": mood["colors"],
+                                     "asks_for_colors": bool(mood.get("ask_colors")), "saved": mood.get("saved", "")},
                                     **({"animation": mood["animation"]} if mood.get("animation") else {}))
                                for mood in govee.read_moods()])
         elif name == "delete_mood":
             return json.dumps({"deleted": govee.delete_mood(arguments["name"])})
+        elif name == "rename_mood":
+            mood = govee.rename_mood(arguments.get("name", ""), arguments.get("new_name", ""))
+            return json.dumps({"renamed": mood["name"]})
         elif name == "mood_asks_colors":
             mood = govee.set_ask_colors(arguments["name"], arguments["ask"])
 

@@ -22,7 +22,8 @@ STALE_HOURS = 24  # A snapshot older than this may be out of date (the phone has
 ACTION_MINUTES = 10  # Actions the phone hasn't picked up by then are dropped, so an old tap never pops up later
 MAX_WAIT_SECONDS = 55
 HOME_MINUTES = 5  # The phone counts as home if it called Nestor this recently (its waiting request repeats every ~50 s)
-ACTIONS = ("add", "ignore", "done", "undone", "todo", "new_plan", "add_journey")
+ACTIONS = ("add", "ignore", "done", "undone", "todo", "new_plan", "add_journey", "refresh")
+REFRESH_KINDS = ("moods", "lights")  # What a refresh tells the phone to load again: the saved moods, or what's playing
 # Actions carried by their text: a plan's words, a journey as JSON, or a to-do as JSON ({"title", "day"})
 TEXT_ACTIONS = ("new_plan", "add_journey", "todo")
 KEPT_ACTIONS = ("done", "undone", "todo")  # never dropped: kept (on disk too) until the phone takes them
@@ -218,6 +219,8 @@ def add_action(action, item_id=None, text=None, now=None):
         raise ValueError(f"{action} needs its text")
     elif action not in TEXT_ACTIONS and item_id in (None, ""):
         raise ValueError(f"{action} needs the id of what it acts on")
+    elif action == "refresh" and item_id not in REFRESH_KINDS:
+        raise ValueError(f"refresh needs one of {', '.join(REFRESH_KINDS)}")
     queued = {"id": secrets.token_hex(6), "action": action, "time": now.isoformat(timespec="seconds")}
 
     # Keep only what the action needs
@@ -228,10 +231,25 @@ def add_action(action, item_id=None, text=None, now=None):
 
     # Add it (kept on disk when it must reach the phone) and wake the phone's waiting request
     with actions_changed:
+        # A refresh replaces one of the same kind still waiting, so a run of changes is one ping
+        if action == "refresh":
+            pending_actions[:] = [old for old in pending_actions
+                                  if not (old["action"] == "refresh" and old["item"] == item_id)]
         pending_actions.append(queued)
-        save_queue()
+
+        # Refreshes are never kept, so the file only changes for the others
+        if action in KEPT_ACTIONS:
+            save_queue()
         actions_changed.notify_all()
     return queued
+
+# Tell the phone to load the saved moods or the lights again (kind is "moods" or "lights"); never fails
+def ping(kind):
+    # A ping is a nicety, so a problem is only logged
+    try:
+        add_action("refresh", kind)
+    except Exception as error:
+        log.info("Couldn't ping the phone about %s: %s", kind, error)
 
 # Hand the phone every waiting action, waiting up to wait_seconds for one to arrive; actions older than 10 minutes
 # are dropped instead, except crossing off and to-dos, which wait as long as it takes
