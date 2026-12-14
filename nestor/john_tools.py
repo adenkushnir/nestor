@@ -16,6 +16,7 @@ from nestor import radio_voice
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
+from nestor import strip_animation
 from nestor import timers
 from nestor import trains
 from nestor import wall_cards
@@ -47,6 +48,20 @@ RULE_FIELDS = {"category": {"type": "string", "enum": list(john_rules.CATEGORIES
                                                          "'mon wed fri'; empty for every day"}}
 WHICH_LIGHTS = {"type": "string", "description": "Which lights, in the user's words: 'the lights', 'the wall', 'both "
                 "lights', or a group name; empty if they didn't say"}
+ANIMATION = {"type": "string", "description": (
+    "A segment animation for the wall strip (15 segments, 1 at the bottom left, running round clockwise), as JSON "
+    "text; \"\" for none. Bulbs ignore it and play the effect. One piece {\"pattern\": ...} or {\"layers\": [1 to 4 "
+    "pieces, later ones on top]}. Pieces and their settings: band (width 0-1, softness 0-1, motion "
+    "forward/back/bounce), gradient (motion forward/back/none, repeat 1-8), blocks (size 1-15, motion "
+    "forward/back/swap/none), fill (motion fill/empty/fill-empty, from, spread forward/back/both), sparkle (density "
+    "0-1), comet (tail 0-1, motion forward/back), ripple (from), wave (waves 1-8, motion forward/back), frames "
+    "(frames: [{\"colors\": ..., \"seconds\": 0.5}], fade true/false, loop true/false). Any piece may add colors (1 "
+    "to 4; the mood's by default), background (a colour, or none to show the layer below) and cycle (seconds per "
+    "loop at medium speed; the mood's speed still scales it). Colours: names, #rrggbb, dark (off), or c1 to c4 for "
+    "the mood's own colours. A frame's colors: a list stretched over the strip, or ranges like {\"1-5\": \"red\", "
+    "\"6-15\": \"c2\"} (others dark). from: a segment number, start, end, or a place: bottom left, left side, top "
+    "left, top, top right, right side, bottom right, bottom. Example: {\"pattern\": \"band\", \"width\": 0.25, "
+    "\"motion\": \"bounce\"}")}
 WEB_SEARCH = {"type": "web_search_20260209", "name": "web_search", "max_uses": 8}
 log = logging.getLogger(__name__)
 
@@ -147,7 +162,8 @@ def tool_definitions():
                          "#rrggbb)"},
               "effect": {"type": "string", "enum": list(govee.EFFECTS)},
               "speed": {"type": "string", "enum": list(govee.SPEEDS)},
-              "brightness": {"type": "integer", "description": "1 to 100"}}),
+              "brightness": {"type": "integer", "description": "1 to 100"},
+              "animation": ANIMATION}),
         tool("adjust_mood", "Tweak the mood showing now (\"warmer\", \"slower\", \"more purple\", \"dimmer\") "
              "instead of making a new one. Only what changes is set.",
              {"lights": WHICH_LIGHTS,
@@ -155,7 +171,9 @@ def tool_definitions():
               "effect": {"type": "string", "enum": ["keep"] + list(govee.EFFECTS)},
               "speed": {"type": "string", "enum": ["keep"] + list(govee.SPEEDS)},
               "brightness": {"type": "integer", "description": "1 to 100; 0 to keep"},
-              "name": {"type": "string", "description": "A new fun name if it changed a lot; empty to keep"}}),
+              "name": {"type": "string", "description": "A new fun name if it changed a lot; empty to keep"},
+              "animation": {"type": "string", "description": "A new strip animation as JSON (written as in "
+                            "preview_mood); \"\" to keep it; \"none\" to take it away"}}),
         tool("save_mood", "Save the mood showing now under a name, to use again later.",
              {"name": TEXT, "lights": WHICH_LIGHTS}),
         tool("list_moods", "List the saved moods with their colours and effects."),
@@ -659,8 +677,9 @@ class JohnTools:
 
         # Saved moods are kept even without lights; showing anything needs them
         if name == "list_moods":
-            return json.dumps([{"name": mood["name"], "colors": "asked each time" if mood.get("ask_colors") else
-                                mood["colors"], "effect": mood["effect"], "speed": mood["speed"]}
+            return json.dumps([dict({"name": mood["name"], "colors": "asked each time" if mood.get("ask_colors") else
+                                     mood["colors"], "effect": mood["effect"], "speed": mood["speed"]},
+                                    **({"animation": mood["animation"]} if mood.get("animation") else {}))
                                for mood in govee.read_moods()])
         elif name == "delete_mood":
             return json.dumps({"deleted": govee.delete_mood(arguments["name"])})
@@ -688,12 +707,24 @@ class JohnTools:
             return json.dumps({"done": True})
         elif name == "preview_mood":
             mood = {key: arguments[key] for key in ("name", "colors", "effect", "speed", "brightness")}
+            animation = str(arguments.get("animation") or "").strip()
+
+            # A strip animation is checked before anything changes
+            if animation:
+                mood["animation"] = strip_animation.check_animation(animation, lights.places)
             lights.set_mood(mood, arguments["lights"])
             self.showed_look = True
             return json.dumps({"showing": mood["name"]})
         elif name == "adjust_mood":
             changes = {key: arguments[key] for key in ("colors", "name", "brightness") if arguments[key]}
             changes.update({key: arguments[key] for key in ("effect", "speed") if arguments[key] != "keep"})
+            animation = str(arguments.get("animation") or "").strip()
+
+            # A new animation (checked first), none to take it away, or nothing to keep it
+            if animation.lower() == "none":
+                changes["animation"] = None
+            elif animation:
+                changes["animation"] = strip_animation.check_animation(animation, lights.places)
             mood = lights.adjust_mood(changes, arguments["lights"])
             self.showed_look = True
             return json.dumps({"showing": mood})

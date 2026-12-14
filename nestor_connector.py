@@ -27,7 +27,9 @@ INSTRUCTIONS = ("Nestor runs the user's home: a Google speaker, Datebook (their 
                 "reminders, timers and alarms, NJ Transit trains, Govee lights and Spotify. Adding to Datebook "
                 "(datebook_action new_plan) shows a prompt on their phone to confirm. For lighting, have a real "
                 "back-and-forth: ask what it's for, show one look at a time with preview_mood and a fun name, and "
-                "tweak it with adjust_mood; lights_status says what's showing. When something in Nestor seems broken, "
+                "tweak it with adjust_mood; lights_status says what's showing. The wall strip can also play a moving "
+                "segment animation (preview_mood's animation, written up in docs/animations.md in Nestor's repo). "
+                "When something in Nestor seems broken, "
                 "missing or out of date, don't guess: call health first, then logs for the reason, then refresh or "
                 "restart to fix it, and health again to confirm.")
 
