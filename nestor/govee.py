@@ -2,7 +2,8 @@
 # app): finds them, sets power, brightness and colour, plays Nestor-made moods (colours with an effect like breathing
 # or candle flicker; each group of lights can play its own, and a group changed in another app leaves its mood), and
 # shows signals (an alert flash, a leave-by pulse, John's glow, the sunrise and goodnight fades), going back
-# afterwards to what was on
+# afterwards to what was on. A mood can also carry a segment animation, streamed to light strips 20 times a second.
+import base64
 import json
 import logging
 import math
@@ -22,6 +23,10 @@ DEVICES_PATH = os.path.join(DATA_DIR, "govee_devices.json")
 MOODS_PATH = os.path.join(DATA_DIR, "moods.json")
 SCAN_EVERY_SECONDS = 600
 FRAME_SECONDS = 0.25  # How often an animated mood changes (a few messages a second per light)
+STREAM_SECONDS = 0.05  # How often a strip playing a segment animation gets a new frame (20 a second)
+STREAM_SETTLE_SECONDS = 2.0  # A strip whose stream just started is left this long before it's checked (it reports
+# its old look for up to about 0.6 seconds while the stream floods it)
+SEGMENT_COUNTS = {"H618C": 15}  # Light models whose segments Nestor colours one by one
 STATUS_WAIT_SECONDS = 0.8  # How long to wait for the lights to say what they're showing
 QUICK_WAIT_SECONDS = 0.4  # The same, for the look Nestor takes before each change it sends
 ANSWERED_SECONDS = 10  # A light that answered this recently is waited for before a change
@@ -123,14 +128,27 @@ def mood_frame(mood, t, place, flash=False):
 def mood_frames(entry, t, flash=False):
     return {ip: mood_frame(entry["mood"], t, place, flash) for place, ip in enumerate(sorted(entry["ips"]))}
 
+# A packet for a strip's fast "razer" stream (the one Govee's PC app uses), as base64 for the LAN command: 0xBB, the
+# data's length, the command (0xB1 switches the stream on or off, 0xB0 carries colours), the data, then an XOR of
+# every byte
+def razer_packet(command, data):
+    packet = [0xBB, 0x00, len(data), command] + list(data)
+    checksum = 0
+
+    # Each byte
+    for byte in packet:
+        checksum ^= byte
+    return base64.b64encode(bytes(packet + [checksum])).decode("ascii")
+
 # The lights: commands, moods (each group of lights can play its own) and signals. Everything does nothing if no
 # lights are found.
 class GoveeLights:
     # Open the reply port, find the lights in the background, and start the mood player (which also watches for changes
     # made in other apps). groups names sets of lights by their Govee device ids, e.g. {"wall": ["2F:3A:..."],
     # "living room": ["04:DC:...", "04:5B:..."]}; plain_lights is the group plain "lights" means and signal_lights the
-    # group alerts and John's glow use ("" for every light).
-    def __init__(self, groups=None, plain_lights="", signal_lights=""):
+    # group alerts and John's glow use ("" for every light). places names segments of the wall strip for animations,
+    # e.g. {"top": 7} (empty for the usual ones).
+    def __init__(self, groups=None, plain_lights="", signal_lights="", places=None):
         global lights
         self.devices = read_json(DEVICES_PATH, {})  # IP address: {"sku", "device"}
         self.groups = {group_key(name): set(ids) for name, ids in (groups or {}).items()}
@@ -154,6 +172,9 @@ class GoveeLights:
         self.glowing = False
         self.glow_restore = True  # Whether ending the glow puts the lights back (not if something new was set)
         self.glow_fade = None  # (when it started, seconds) while the glow dims through a follow-up window
+        self.places = dict(places or {})
+        self.streaming = set()  # Strips the fast stream is on for now
+        self.stream_lock = threading.Lock()  # Held while a strip's stream is switched on, off or sent a frame
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.socket.bind(("0.0.0.0", REPLY_PORT))
@@ -161,6 +182,7 @@ class GoveeLights:
         threading.Thread(target=self.listen, name="govee-replies", daemon=True).start()
         threading.Thread(target=self.keep_scanning, name="govee-scan", daemon=True).start()
         threading.Thread(target=self.play_moods, name="govee-moods", daemon=True).start()
+        threading.Thread(target=self.stream_animations, name="govee-stream", daemon=True).start()
 
     # Send one command to one light
     def send(self, ip, command, data):
@@ -235,6 +257,7 @@ class GoveeLights:
         # One change to the moods at a time
         with self.moods_lock:
             self.moods = [dict(entry, ips=entry["ips"] - ips) for entry in self.moods if entry["ips"] - ips]
+        self.stop_streaming(ips)
 
         # Those lights start fresh next time
         for ip in ips:
@@ -255,6 +278,10 @@ class GoveeLights:
             entry = self.mood_entry({ip})
             light = {"group": groups[0] if groups else "", "model": info.get("sku", ""),
                      "mood": entry["mood"]["name"] if entry else ""}
+
+            # A strip says how many segments it has and whether an animation is streaming to it
+            if self.segment_count(ip):
+                light.update(segments=self.segment_count(ip), animating=ip in self.streaming)
 
             # A light that didn't answer is marked so
             if not status:
@@ -374,9 +401,13 @@ class GoveeLights:
                 if mood.get("effect") == "lightning" and now > entry["flash_until"] and random.random() < 0.04 / speed:
                     entry["flash_until"] = now + FRAME_SECONDS * 1.5
                 frames.update(mood_frames(entry, now - entry["started"], now < entry["flash_until"]))
-            due = {ip for ip, frame in frames.items() if ip not in self.signalling and
+            animated = self.animated_lights()
+            due = {ip for ip, frame in frames.items() if ip not in self.signalling and ip not in animated and
                    (self.sent.get(ip) != frame or self.strikes.get(ip) or
                     now - self.checked.get(ip, 0) >= CHECK_SECONDS)}
+            # Strips playing an animation are looked at too, as often as lights holding still
+            due |= {ip for ip in animated if ip in self.streaming and
+                    (self.strikes.get(ip) or now - self.checked.get(ip, 0) >= CHECK_SECONDS)}
 
             # Only lights about to change, waiting for a second look, or not looked at lately are checked
             if due:
@@ -384,14 +415,84 @@ class GoveeLights:
                 mood_ips = self.mood_ips()
                 self.show_frames({ip: frame for ip, frame in frames.items() if ip in allowed and ip in mood_ips})
 
-    # Show a mood's frame on its lights, sending each light only what changed
+    # Show a mood's frame on its lights, sending each light only what changed (strips playing an animation get theirs
+    # from the stream instead)
     def show_frames(self, frames):
+        animated = self.animated_lights()
+
         # Each light and its frame
         for ip, (color, brightness) in frames.items():
             # Only changes are sent, to keep Wi-Fi traffic low; a light a signal is using waits
-            if ip not in self.signalling and self.sent.get(ip) != (color, brightness):
+            if ip not in self.signalling and ip not in animated and self.sent.get(ip) != (color, brightness):
                 self.show(ip, color, brightness)
                 self.sent[ip] = (color, brightness)
+
+    # How many segments a light has (0 for a light that shows one colour)
+    def segment_count(self, ip):
+        return SEGMENT_COUNTS.get(self.devices.get(ip, {}).get("sku"), 0)
+
+    # The strips playing a mood with an animation, and not lent to a signal: {IP address: (mood entry, segments)}
+    def animated_lights(self):
+        return {ip: (entry, self.segment_count(ip)) for entry in list(self.moods) if entry["mood"].get("animation")
+                for ip in entry["ips"] if self.segment_count(ip) and ip not in self.signalling}
+
+    # Switch a strip's fast stream on: first the mood's first colour and its brightness as a plain look (what the
+    # checks for changes made in another app compare with), then the stream. Called with stream_lock held.
+    def start_streaming(self, ip, mood):
+        colors = [color for color in (parse_color(text) for text in mood["colors"]) if color] or [NAMED_COLORS["white"]]
+        self.show(ip, colors[0], mood.get("brightness", 70))
+        self.send(ip, "razer", {"pt": razer_packet(0xB1, [1])})
+        self.streaming.add(ip)
+        self.strikes.pop(ip, None)
+        self.checked[ip] = time.time() + STREAM_SETTLE_SECONDS  # Its next check waits until it has settled
+
+    # Switch the fast stream off on these lights (each goes back to its plain look)
+    def stop_streaming(self, ips):
+        # One switch at a time
+        with self.stream_lock:
+            # Each strip streaming now
+            for ip in set(ips) & self.streaming:
+                self.send(ip, "razer", {"pt": razer_packet(0xB1, [0])})
+                self.streaming.discard(ip)
+
+    # Background loop: 20 times a second, the strips playing an animation get their next frame
+    def stream_animations(self):
+        failed = set()  # Moods whose animation couldn't be drawn (each is logged once)
+
+        # For the life of the program
+        while True:
+            time.sleep(STREAM_SECONDS)
+            self.stream_frame(time.time(), failed)
+
+    # Send every strip in a mood with an animation its frame for this moment over the fast stream (switched on with
+    # its first frame), and switch back the strips that left their mood
+    def stream_frame(self, now, failed):
+        from nestor import strip_animation
+        wanted = self.animated_lights()
+        self.stop_streaming(self.streaming - set(wanted))
+
+        # Each strip and its mood
+        for ip, (entry, count) in wanted.items():
+            # A mood whose animation can't be drawn leaves the strip on its plain look
+            try:
+                colors = strip_animation.frame(entry["mood"]["animation"], entry["mood"], now - entry["started"],
+                                               count, self.places)
+            except (ValueError, KeyError, TypeError, ZeroDivisionError) as error:
+                # Said once
+                if entry["mood"].get("name") not in failed:
+                    log.warning("Couldn't draw %s's animation: %s", entry["mood"].get("name"), error)
+                    failed.add(entry["mood"].get("name"))
+                continue
+
+            # One strip at a time, looked at again under the lock (a signal or a new look may have taken it)
+            with self.stream_lock:
+                # Only a strip still in this mood and not lent to a signal
+                if ip in self.signalling or ip not in entry["ips"] or entry not in self.moods:
+                    continue
+                elif ip not in self.streaming:
+                    self.start_streaming(ip, entry["mood"])
+                data = [0, count] + [part for color in colors for part in color]
+                self.send(ip, "razer", {"pt": razer_packet(0xB0, data)})
 
     # Start a mood on these lights (they leave any mood they were in; John's glow gives way if it's on them). Returns
     # the mood.
@@ -453,7 +554,12 @@ class GoveeLights:
         # Only a playing mood can be tweaked
         if not entry:
             raise ValueError("no mood is showing on those lights to change")
-        return self.start_mood(dict(entry["mood"], **changes), entry["ips"])
+        mood = dict(entry["mood"], **changes)
+
+        # An animation set to None is taken away
+        if mood.get("animation") is None:
+            mood.pop("animation", None)
+        return self.start_mood(mood, entry["ips"])
 
     # Whether a light's status is something Nestor sent it lately (small rounding allowed). Nothing sent yet counts as
     # a match.
@@ -548,6 +654,7 @@ class GoveeLights:
     def take(self, ips):
         self.signalling = set(ips)
         self.released = set()
+        self.stop_streaming(ips)  # A strip playing an animation pauses it
 
         # Each light starts with a clean slate
         for ip in ips:

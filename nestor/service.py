@@ -85,7 +85,7 @@ class Service:
             # Nestor runs without lights if their port is taken
             try:
                 GoveeLights(settings.get("light_groups"), settings.get("plain_lights") or "",
-                            settings.get("signal_lights") or "")
+                            settings.get("signal_lights") or "", settings.get("strip_places"))
             except OSError as error:
                 log.warning("Govee lights are off: %s", error)
 

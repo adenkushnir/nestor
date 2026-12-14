@@ -84,6 +84,12 @@ light_groups: {}
 # group alert flashes and John's glow use ("" for all). Good morning and goodnight always use every light.
 plain_lights: ""
 signal_lights: ""
+# Names for places on a light strip that animations can start from ("from": "top"), as segment numbers counted from
+# the strip's start; leave it empty for these, which suit a strip starting bottom left and running clockwise round a
+# wall. See docs/animations.md.
+strip_places: {}
+# e.g. {"bottom left": 1, "left side": 3, "top left": 5, "top": 7, "top right": 9, "right side": 11,
+#       "bottom right": 13, "bottom": 14}
 # Spotify on your phone and laptop (needs SPOTIFY_CLIENT_ID in .env; see the README)
 spotify: true
 # How loud Spotify goes (percent) while John listens or Nestor speaks, if it was louder

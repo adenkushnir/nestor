@@ -353,6 +353,10 @@ light_groups:
 (all of them if it's empty), and "both lights" or "all the lights" always means every light. Each group can play
 its own mood at the same time, and setting one group takes only that group out of its mood.
 
+**Strip animations:** a mood can also carry an animation that moves along a light strip's segments (a band sweeping
+round the wall, a sliding gradient, your own frames), streamed to the strip 20 times a second over the Wi-Fi. Bulbs
+play the mood's usual effect. The format, with examples, is in [docs/animations.md](docs/animations.md).
+
 **Changes from other apps win:** before Nestor changes a light (each frame of a moving mood, each step of John's glow,
 an alert flash or the sunrise and goodnight fades), it first checks the light still shows what Nestor sent last;
 steady moods are checked every 1.5 seconds. If a light shows something else (you changed it in the Google Home or
