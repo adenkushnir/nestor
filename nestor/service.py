@@ -3,6 +3,8 @@ import logging
 import socket
 import threading
 from werkzeug.serving import make_server
+from nestor import datebook
+from nestor import govee
 from nestor import repair
 from nestor import tts
 from nestor.announcer import Announcer
@@ -79,6 +81,10 @@ class Service:
                                 events=EventAlerts(self.announcer, settings),
                                 timers=TimerScheduler(self.announcer, settings),
                                 cards=CardScheduler(self.announcer, settings))
+
+        # The phone hears when the saved moods or the lights change, so Datebook's Moods list and widget keep up
+        if datebook.ping not in govee.listeners:
+            govee.listeners.append(datebook.ping)
 
         # Govee lights, if any answer on the Wi-Fi (their port can only be used by one program at a time)
         if watchers and settings.get("govee", True):

@@ -388,6 +388,11 @@ glow or a flash: Govee's LAN control can't restart scenes.)
 
 Each comes slow, medium or fast. Saved moods are in `data/moods.json`.
 
+**In Datebook:** the Lists tab's Moods list plays, renames and deletes saved moods, ticks the two the Lights widget
+shows, and opens a mood designer whose changes show live on the lights. The designer's Chat asks a few tap-to-pick
+questions, then shows looks, using Nestor's own Claude key (`POST /moods/chat`). Whenever a mood is saved, renamed,
+changed or deleted, or the lights change, Nestor pings the phone (a `refresh` action) so the list and widget keep up.
+
 ## Spotify
 
 John controls Spotify on your phone or laptop; the music doesn't play on the Google speaker. Nestor also keeps track
@@ -679,6 +684,7 @@ need no token.
 | `GET /datebook/events` | The snapshot as a live feed (Server-Sent Events), for the wall display |
 | `POST /datebook/actions` | Ask the phone to do something (from the wall display or Hey John) |
 | `GET /datebook/actions?wait=50` | Datebook collects the waiting actions, holding the request open up to 50 seconds |
+| `POST /moods/chat` `{"chat", "text", "lights", "showing"}` | One message in Datebook's mood chat (`"chat": ""` starts one); answers `{"chat", "reply", "choices", "done", "look"}` |
 
 Datebook calls send `Authorization: Bearer <token>`.
 

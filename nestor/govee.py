@@ -52,7 +52,17 @@ HISTORY_FRAMES = 60
 COLOR_SLACK = 3  # How far a reported colour part may be from what was sent (lights round a little)
 BRIGHTNESS_SLACK = 2
 lights = None  # The running GoveeLights, for John, the announcer and the routines
+listeners = []  # Functions told "moods" or "lights" when the saved moods or what the lights show change (the phone)
 log = logging.getLogger(__name__)
+
+# Tell each listener that the saved moods ("moods") or what the lights show ("lights") changed
+def tell(kind):
+    # A listener's problem never stops the lights
+    for listener in listeners:
+        try:
+            listener(kind)
+        except Exception as error:
+            log.info("A lights listener failed: %s", error)
 
 # A light or group name made comparable: "The Living Room Lights" and "living room" are the same
 def group_key(name):
@@ -519,6 +529,7 @@ class GoveeLights:
             entry = {"mood": dict(mood), "ips": ips, "started": time.time(), "flash_until": 0.0}
             self.moods = self.moods + [entry]
         self.show_frames(mood_frames(entry, 0))
+        tell("lights")
         return entry["mood"]
 
     # Show a mood (a dict with name, colors, effect, speed and brightness) on the lights a name means: plain "lights",
@@ -539,6 +550,7 @@ class GoveeLights:
         # Off is just off; anything else turns them on first
         if on is False:
             self.power(False, ips)
+            tell("lights")
             return
         self.power(True, ips)
 
@@ -554,6 +566,7 @@ class GoveeLights:
             # Each light
             for ip in ips:
                 self.send(ip, "brightness", {"value": max(1, min(100, brightness))})
+        tell("lights")
 
     # Tweak the mood playing on the lights a name means ("warmer", "slower", "dimmer"): changes holds only what
     # changes; returns the new mood. Raises ValueError if no mood is playing there.
@@ -636,6 +649,10 @@ class GoveeLights:
                      "it" if len(group) == 1 else "them")
         self.released |= signals
         self.leave_moods(group)
+
+        # The phone hears once, when a mood stopped here
+        if moods:
+            tell("lights")
 
     # Play a short signal on the signal lights, then go back to what was showing (a mood picks up again by itself);
     # skipped if another signal is playing. frames is a list of (colour, brightness, seconds).
@@ -820,6 +837,7 @@ class GoveeLights:
         finally:
             self.hand_back(every_light)
             self.busy.release()
+            tell("lights")
 
 # The saved moods, newest last: dicts with name, colors, effect, speed, brightness and saved
 def read_moods():
@@ -835,6 +853,7 @@ def save_mood(mood, name):
     if replaced and replaced[0].get("ask_colors"):
         saved["ask_colors"] = True
     write_json(MOODS_PATH, moods + [saved])
+    tell("moods")
     return saved
 
 # Turn a saved mood's "asks for colours" setting on or off (its saved colours are kept, and only used when it's off);
@@ -847,6 +866,7 @@ def set_ask_colors(name, ask):
         return None
     mood["ask_colors"] = bool(ask)
     write_json(MOODS_PATH, [mood if old["name"] == mood["name"] else old for old in read_moods()])
+    tell("moods")
     return mood
 
 # A saved mood by name (case doesn't matter, and part of the name is enough), or None
@@ -865,4 +885,31 @@ def delete_mood(name):
     if not mood:
         return False
     write_json(MOODS_PATH, [old for old in read_moods() if old["name"] != mood["name"]])
+    tell("moods")
     return True
+
+# Give a saved mood a new name (a mood playing under the old name takes it too); returns the mood. Raises ValueError
+# if there's no such mood, the new name is empty, or another mood has it.
+def rename_mood(name, new_name):
+    mood = find_mood(name)
+    new_name = str(new_name).strip()
+
+    # The mood must exist and the new name must be free
+    if not mood:
+        raise ValueError(f"no saved mood called {name!r}")
+    elif not new_name:
+        raise ValueError("the new name is empty")
+    elif any(old["name"].lower() == new_name.lower() and old["name"] != mood["name"] for old in read_moods()):
+        raise ValueError(f"there's already a mood called {new_name!r}")
+    old_name = mood["name"]
+    mood["name"] = new_name
+    write_json(MOODS_PATH, [mood if old["name"] == old_name else old for old in read_moods()])
+
+    # A mood playing under the old name shows the new one
+    if lights:
+        # One change to the moods at a time
+        with lights.moods_lock:
+            lights.moods = [dict(entry, mood=dict(entry["mood"], name=new_name))
+                            if entry["mood"].get("name") == old_name else entry for entry in lights.moods]
+    tell("moods")
+    return mood

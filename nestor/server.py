@@ -28,6 +28,7 @@ from nestor.config import CACHE_DIR
 from nestor.config import load_secrets
 from nestor.john_tools import JohnTools
 from nestor.john_tools import connector_tool_definitions
+from nestor.mood_chat import MoodChat
 from nestor.quiet import QuietHours
 from nestor.spoken import speakable
 from nestor.spoken import spoken_moment
@@ -131,6 +132,7 @@ def create_app(announcer, settings):
     # Spotify sends the browser back here after signing in (Spotify only allows 127.0.0.1, not localhost)
     spotify_redirect = f"http://127.0.0.1:{int(settings.get('port', 8765))}/spotify/callback"
     connector_tools = []  # The connector's copy of John's tools, made on first use
+    mood_chats = []  # Datebook's mood chat, made on first use
     secrets = load_secrets()
     has_rail = secrets.get("NJT_USERNAME") and secrets.get("NJT_PASSWORD")
 
@@ -363,6 +365,33 @@ def create_app(announcer, settings):
         except Exception as tool_error:
             log.info("Claude's %s failed: %s", name, tool_error)
             return jsonify(error=str(tool_error)), 400
+
+    # Datebook's mood chat: {"chat": "" for a new one, "text", "lights": "wall", "showing": the designer's look}; answers
+    # {"chat", "reply", "choices", "done", "look"}
+    @app.post("/moods/chat")
+    def mood_chat():
+        payload, error = read_body()
+        refused = refuse_unpaired()
+
+        # Only paired phones (or this machine), with a readable body
+        if refused or error:
+            return refused or error
+        elif not load_secrets().get("ANTHROPIC_API_KEY"):
+            return jsonify(error="Nestor has no Claude key, so the mood chat is off"), 503
+
+        # The chat is made on first use
+        if not mood_chats:
+            mood_chats.append(MoodChat(announcer, settings, load_secrets()["ANTHROPIC_API_KEY"]))
+
+        # A bad message or a failed call sends back what went wrong
+        try:
+            return jsonify(mood_chats[0].say(payload.get("chat", ""), payload.get("text", ""),
+                                             payload.get("lights", ""), payload.get("showing")))
+        except ValueError as chat_error:
+            return jsonify(error=str(chat_error)), 400
+        except Exception as chat_error:
+            log.info("The mood chat failed: %s", chat_error)
+            return jsonify(error="The mood chat couldn't answer just now"), 502
 
     # Quick check that Nestor is running, which speaker it uses and since when (a restart shows as a new time)
     @app.get("/health")
