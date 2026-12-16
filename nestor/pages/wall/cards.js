@@ -1398,6 +1398,7 @@ function followLive() {
       wall.followupSince = performance.now();
     }
     const request = live.big;
+    document.getElementById("cardlayer").classList.toggle("ringing", wall.ringing);  // Side cards and sheets step aside
 
     // A ring starting, ending or changing redraws the left card (and a new ring closes a bigger screen)
     if (data && JSON.stringify(before.ringing) !== JSON.stringify(live.ringing)) {
