@@ -64,6 +64,7 @@ FEEDS = {
     "events": ("the job that speaks heads-ups before calendar events", ("event_alerts",)),
     "timers": ("the job that rings timers and alarms", ("timers",)),
     "cards": ("the job that refreshes and pops up wall cards", ("wall_cards",)),
+    "study": ("the job that rings a study session's switches", ("study",)),
     "heat": ("the watch on the board's chip temperature", ("heat_watch",)),
     "lights": ("the Govee lights on the Wi-Fi", ("govee",)),
     "john": ("Hey John, the voice assistant", ("john", "brain", "speech_to_text", "microphone", "john_tools")),

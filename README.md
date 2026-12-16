@@ -260,6 +260,26 @@ minute if nobody stops them. They ring even in the sleeping period.
 Stopping an alarm during the sleeping period also runs "start my day". Alarms can repeat ("every weekday", "Monday,
 Wednesday and Friday"). Ask John to list or cancel them. They're kept in `data/timers.json`.
 
+### Study sessions
+
+"Start a study session", "study timer" or "study with me, 45 and 15, until 9": John needs a focus length, a break
+length, a start ("now" works) and an end, and asks only for what you didn't say, one short question at a time. "The
+usual" is your last session's lengths (45 and 15 before the first). An end that lands in a break moves back to the
+close of the last focus block, and one inside a focus block cuts it short; John says so, then reads it back in one
+line: "45 on, 15 off, 3 to 8:45. You're on."
+
+At each switch the speaker rings like an alarm (up to 5 minutes, even in the sleeping period; "stop" stops it, and
+stopping late doesn't move the next switch) and says what's next: "Break time, 15 minutes.", "Back to it, 45
+minutes.", "That's the session, done." A later start rings too ("Time to focus, 45 minutes."). Also: "how long is
+left", "change the end to 8", "end the session", and "pull up the study timer" (the wall card). Starting a new one
+while a session is on asks first. Ending or changing a session never touches your other timers and alarms.
+
+One session is kept in `data/study_session.json`, and the block now is worked out from the clock, so it carries on
+after a restart and past midnight. The wall shows a full-screen Study timer card for the whole session ("Focus /
+until five.", "Take a break / until 5:15.", "Starting / at three.", then "That's it / for now." for 10 minutes), light
+before sunset and dark after, with a thin bar along the bottom for the block now. Close keeps it closed until you ask
+for it.
+
 ### Trains
 
 "When's the next train?" reads NJ Transit's live departure board for your trip: the next 3 trains, their tracks and
@@ -637,6 +657,7 @@ it. Everything is JSON.
 | `POST /start-my-day` | End the sleeping period, speak the day ahead, then what was held overnight |
 | `POST /goodnight` | Speak tomorrow's preview, then start the sleeping period until quiet hours end |
 | `GET /timers` | Timers and alarms set, when each rings, and what's ringing |
+| `GET /study` | The study session: where it is, what's left, blocks done |
 | `POST /timers/stop`, `POST /timers/snooze` | Stop or snooze what's ringing |
 | `DELETE /timers/<id>` | Cancel a timer or alarm |
 | `GET /music` | What's playing on Spotify: track, artists, album, album art URL, progress and device |
