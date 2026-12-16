@@ -221,14 +221,19 @@ class TimerScheduler:
                 if self.paused.is_set():
                     time.sleep(0.2)
                     continue
-                done = self.announcer.sound(tone, tone_seconds)
+                self.announcer.sound(tone, tone_seconds).wait(60)
 
-                # Only the first burst says what's ringing, so the room is quieter for "stop"
-                if spoken_once:
-                    done.wait(60)
-                else:
-                    self.announcer.say(ring_line(item, datetime.datetime.now()), with_chime=False).wait(60)
+                # Only the first burst says what's ringing (after its tone, even if the tone failed), so the room is
+                # quieter for "stop"
+                if not spoken_once and self.stop_request is None:
+                    said = self.announcer.say(ring_line(item, datetime.datetime.now()), with_chime=False)
+                    said.wait(60)
                     spoken_once = True
+
+                    # A line the speaker didn't play is said again with the next burst
+                    if said.result == "failed":
+                        log.warning("The ringing line wasn't spoken (%s); trying again next burst", said.error)
+                        spoken_once = False
                 self.wait_for_stop(GAP_SECONDS)
         finally:
             self.ringing = None

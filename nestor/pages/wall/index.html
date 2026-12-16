@@ -239,6 +239,8 @@ html.pc, html.pc * { cursor: default !important; }
 .fstage.now { background: #ff5a6e; border-color: #ff5a6e; color: #fff; font-weight: 700; }
 .cardlayer { position: absolute; inset: 0; z-index: 14; pointer-events: none; }
 .cardlayer .cardbox { pointer-events: auto; }
+/* While something rings, side cards, sheets and an opened card step aside so Stop and Snooze can be tapped */
+.cardlayer.ringing .cardside, .cardlayer.ringing .cardsheet, .cardlayer.ringing .cardholder.opened { display: none; }
 .slotspace { flex-shrink: 0; }
 .cardchip { display: inline-block; margin-top: 8px; margin-right: 6px; padding: 4px 12px; border-radius: 999px;
   font-size: 13px; font-weight: 700; color: #fff; background: rgba(8, 20, 36, 0.7);

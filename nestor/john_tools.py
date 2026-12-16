@@ -28,6 +28,7 @@ from nestor.config import load_secrets
 from nestor.spoken import spoken_clock
 from nestor.spoken import spoken_moment
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
+SPEAK_WAIT_SECONDS = 45  # The speak tool waits this long to report whether it was really said (the connector waits 60)
 TEXT = {"type": "string"}
 CARD_ACTIONS = ("make", "edit", "show", "close", "keep_up", "favourite", "unfavourite", "rename", "delete",
                 "schedule", "unschedule", "list", "read", "cant_make")
@@ -334,8 +335,9 @@ def tool_definitions():
 def connector_tool_definitions():
     tools = [tool for tool in tool_definitions() if tool["name"] not in ("remember", "forget")]
     return tools + [
-        tool("speak", "Say something out loud on the Google speaker at home. During the sleeping period it's held "
-             "and said in the morning instead.", {"text": TEXT}),
+        tool("speak", "Say something out loud on the Google speaker at home and report whether it was really said "
+             "(status spoken, failed, interrupted or queued). During the sleeping period it's held and said in the "
+             "morning instead.", {"text": TEXT}),
         tool("radio_voice", "Claude Desktop only: switch how John sounds between his 1920s radio announcer voice and "
              "his normal voice (only the sound changes, never his words). Remembered through restarts. He says one "
              "short line in the new voice so Aden hears it took (held until morning in the sleeping period).",
@@ -573,7 +575,11 @@ class JohnTools:
         elif name == "show_on_wall":
             return json.dumps({"shown": wall_live.show(arguments["view"])})
         elif name == "speak":
-            return json.dumps({"status": self.announcer.alert(arguments["text"], "claude")})
+            status = self.announcer.alert(arguments["text"], "claude", wait_seconds=SPEAK_WAIT_SECONDS)
+            notes = {"failed": "The speaker didn't play it; health and logs (speaker) say why.",
+                     "queued": "Still waiting its turn on the speaker; it hasn't been said yet.",
+                     "interrupted": "John was called over it, so it wasn't said in full."}
+            return json.dumps({"status": status, "note": notes.get(status, "")})
         elif name == "radio_voice":
             radio_voice.set_style("radio" if arguments["on"] else "normal")
             line = "Back on the wireless." if arguments["on"] else "Normal voice it is."
