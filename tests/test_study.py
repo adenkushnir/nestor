@@ -193,6 +193,16 @@ class RingTests(StudyTestCase):
         self.assertEqual(timers.ring_line(item, at(15, 45)), "Break time, 15 minutes.")
         self.assertEqual(wall_live.ring_card(item, at(15, 45))["title"], "Break time, 15 minutes")
 
+    # While a switch rings, its words become the card's two big lines (Stop sits under them)
+    def test_ring_lines(self):
+        item = {"id": "study-abc123", "kind": "study", "label": "Study session", "line": "Break time, 15 minutes."}
+        card = wall_live.ring_card(item, at(15, 45))
+        self.assertEqual((card["line1"], card["line2"]), ("Break time", "15 minutes."))
+        self.assertEqual(study.ring_lines("Time to focus, 45 minutes."), ("Time to focus", "45 minutes."))
+        self.assertEqual(study.ring_lines("Back to it, 1 hour."), ("Back to it", "1 hour."))
+        self.assertEqual(study.ring_lines("That's the session, done."), ("That's the session", "done."))
+        self.assertEqual(study.ring_lines("Done."), ("Done", ""))
+
     # Snoozing a study switch only stops it: nothing is set again, so later switches keep their times
     def test_snooze_stops(self):
         timer_scheduler = timers.TimerScheduler.__new__(timers.TimerScheduler)
