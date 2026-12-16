@@ -17,6 +17,7 @@ from nestor import office
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
+from nestor import study
 from nestor import timers
 from nestor import wall_cards
 from nestor import wall_live
@@ -278,6 +279,11 @@ def create_app(announcer, settings):
     def good_night():
         return jsonify(routines.goodnight(announcer, settings))
 
+    # The study session: how it's going, as John hears it (for Datebook and the connector)
+    @app.get("/study")
+    def study_status():
+        return jsonify(study.status())
+
     # The timers and alarms set, and what's ringing
     @app.get("/timers")
     def list_timers():
@@ -444,8 +450,11 @@ def create_app(announcer, settings):
         body, error = read_body()
         action = body.get("action") if not error else ""
 
-        # Flip, flip on, cross a thing off (or back on) the lists, or a card's buttons; anything else is refused
-        if action in ("card_fav", "card_seen", "card_timer", "card_delete") and body.get("id"):
+        # Flip, flip on, cross a thing off (or back on) the lists, a card's buttons, or the Study timer card's Close;
+        # anything else is refused
+        if action == "study_close" and study.wall_state():
+            return jsonify(study.change_session(card="close"))
+        elif action in ("card_fav", "card_seen", "card_timer", "card_delete") and body.get("id"):
             return jsonify(card_button(action, body["id"], body.get("button", "")))
         elif action == "cross" and body.get("id") not in (None, ""):
             crossed = bool(body.get("crossed"))

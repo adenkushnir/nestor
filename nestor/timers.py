@@ -29,6 +29,7 @@ GAP_SECONDS = 4  # Quiet between bursts, so "Hey John, stop" can be heard
 SNOOZE_MINUTES = 9
 CHECK_SECONDS = 1
 timers_lock = threading.Lock()
+ring_lock = threading.Lock()  # One ringing at a time: timers and alarms, and study sessions' switches
 scheduler = None  # The running TimerScheduler, so John and the API can stop or snooze what's ringing
 listeners = []  # Called whenever the timers change or something starts or stops ringing (the wall's live feed)
 log = logging.getLogger(__name__)
@@ -131,8 +132,10 @@ def timers_data(now=None):
 
 # What a ringing item says: "Your 10 minute timer is done." / "Your pasta timer is done." / "It's 7 AM. Gym."
 def ring_line(item, now):
-    # Timers name their label or length; alarms say the time and their label
-    if item["kind"] == "timer" and item["label"]:
+    # Study sessions say their switch; timers name their label or length; alarms say the time and their label
+    if item["kind"] == "study":
+        return item["line"]
+    elif item["kind"] == "timer" and item["label"]:
         return f"Your {item['label']} timer is done."
     elif item["kind"] == "timer":
         length = spoken_duration(item.get("seconds", 0))
@@ -185,7 +188,8 @@ class TimerScheduler:
 
                 # Ring each due item in turn, then forget the one-offs
                 for item in due:
-                    self.ring(item)
+                    with ring_lock:
+                        self.ring(item)
 
                     # Repeating alarms stay; one-offs are done
                     if "at" in item:
@@ -201,7 +205,7 @@ class TimerScheduler:
         self.stop_request = None
         tell_listeners()
         tone, tone_seconds = ensure_sound("alarm")
-        limit = ALARM_RING_SECONDS if item["kind"] == "alarm" else TIMER_RING_SECONDS
+        limit = TIMER_RING_SECONDS if item["kind"] == "timer" else ALARM_RING_SECONDS  # study switches ring like alarms
         started = time.time()
         speaker = self.announcer.speaker
         volume_before = speaker.volume()
@@ -248,8 +252,8 @@ class TimerScheduler:
     # What happens once ringing ends: a snooze sets the alarm again; stopping an alarm in the sleeping period starts
     # the day
     def after_ringing(self, item):
-        # Snooze, a stopped alarm at night, or nothing more
-        if self.stop_request == "snooze":
+        # Snooze (a study switch just stops: its next one keeps its time), a stopped alarm at night, or nothing more
+        if self.stop_request == "snooze" and item["kind"] != "study":
             at = datetime.datetime.now() + datetime.timedelta(minutes=self.snooze_minutes)
             save_item(dict(item, id=uuid.uuid4().hex[:6], at=at.isoformat(timespec="seconds"), time=None, days=None,
                            snoozed=True, seconds=self.snooze_minutes * 60))

@@ -17,6 +17,7 @@ from nestor import reminders
 from nestor import routines
 from nestor import spotify
 from nestor import strip_animation
+from nestor import study
 from nestor import timers
 from nestor import trains
 from nestor import wall_cards
@@ -132,6 +133,34 @@ def tool_definitions():
         tool("snooze", "Snooze the timer or alarm that's ringing now.",
              {"minutes": {"type": "integer", "description": "How long, if said (e.g. 'snooze for 2 minutes'); "
                           "otherwise 9"}}),
+        tool("start_study_session", "Start a study session of focus and break blocks that ring on the speaker at "
+             "each switch, with a full-screen Study timer card on the wall ('start a study session', 'study timer', "
+             "'study with me', and 'pull up the study timer' when none is on). Pass only what the user said, empty "
+             "for the rest: if something is missing it answers with ask, the one short question to put to them "
+             "word for word; then call again with everything heard so far. If a session is on it asks whether to "
+             "replace it; on yes call again with replace true. Once started, say its note (when there is one), "
+             "then its read_back word for word, and nothing more.",
+             {"focus": {"type": "string", "description": "Focus minutes, like '45'; 'usual' for 'the usual'; empty "
+                                                         "if not said"},
+              "break": {"type": "string", "description": "Break minutes, like '15'; 'usual' for 'the usual'; empty "
+                                                         "if not said"},
+              "start": {"type": "string", "description": "'now', or a 24-hour time like 15:00 (the sensible half "
+                                                         "of the day); empty if not said"},
+              "end": {"type": "string", "description": "A 24-hour time like 21:00 ('until 9' at 3 PM is 21:00); "
+                                                       "empty if not said"},
+              "replace": {"type": "boolean", "description": "True only after the user said yes to replacing the "
+                                                            "session that's on"}},
+             strict=False),  # not strict: keeps John's tool grammar small; Nestor checks the inputs itself
+        tool("study_session_status", "How the study session is going ('how long is left'): answer with its said "
+             "line."),
+        tool("change_study_session", "Change the study session that's on: a new end ('change the end to 8'), "
+             "and/or show its Study timer card on the wall again ('pull up the study timer') or close it. Say its "
+             "note when there is one.",
+             {"end": {"type": "string", "description": "A 24-hour time like 20:00; empty to keep it"},
+              "card": {"type": "string", "enum": ["", "show", "close"]}},
+             strict=False),  # not strict, like start_study_session
+        tool("end_study_session", "End the study session now ('end the session', 'I'm done studying'). Its "
+             "switches stop; other timers and alarms carry on."),
         tool("next_trains", "The next NJ Transit trains for a trip, live: departure times, tracks and delays. Leave "
              "both stations empty for the user's saved trip, and set reverse for the way back.",
              {"from_station": {"type": "string", "description": "Station name or code, or empty"},
@@ -502,6 +531,16 @@ class JohnTools:
             ringing = timers.scheduler.stop() if name == "stop_ringing" else timers.scheduler.snooze(
                 arguments["minutes"] or timers.SNOOZE_MINUTES)
             return json.dumps({"done": ringing, "note": "" if ringing else "nothing was ringing"})
+        elif name == "start_study_session":
+            return json.dumps(study.start_session(arguments.get("focus") or "", arguments.get("break") or "",
+                                                  arguments.get("start") or "", arguments.get("end") or "",
+                                                  bool(arguments.get("replace"))))
+        elif name == "study_session_status":
+            return json.dumps(study.status())
+        elif name == "change_study_session":
+            return json.dumps(study.change_session(arguments.get("end") or "", arguments.get("card") or ""))
+        elif name == "end_study_session":
+            return json.dumps(study.end_session())
         elif name == "next_buses":
             return self.next_buses(arguments["from_stop"], arguments.get("route", ""), arguments.get("to_stop", ""))
         elif name == "next_trains":

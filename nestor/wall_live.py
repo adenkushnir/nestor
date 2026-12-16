@@ -10,6 +10,7 @@ import os
 import threading
 from nestor import health
 from nestor import office
+from nestor import study
 from nestor import timers
 from nestor.config import DATA_DIR
 from nestor.storage import read_json
@@ -139,6 +140,10 @@ def describe_screen(now=None):
     else:
         parts.append("the main wall is showing")
 
+    # The study session's card covers the wall while it's up
+    if study.card_showing(now):
+        parts.append("the Study timer card is up (full screen)")
+
     # Cards up, top first
     if screen.get("cards"):
         parts.append("cards up (top first): " + ", ".join(screen["cards"]))
@@ -209,8 +214,10 @@ def ring_card(item, now):
     clock = f"{now.hour % 12 or 12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"
     minutes = round(item.get("seconds", 0) / 60)
 
-    # Timers name their label or length; alarms show the time and their label
-    if item["kind"] == "timer":
+    # A study session's switch says it; timers name their label or length; alarms show the time and their label
+    if item["kind"] == "study":
+        return {"kind": "study", "title": item["line"].rstrip("."), "sub": "Study session"}
+    elif item["kind"] == "timer":
         name = item["label"].capitalize() if item.get("label") else f"{minutes} min" if minutes else "Your"
         sub = f"Timer · {minutes} min" if minutes else "Timer"
         return {"kind": "timer", "title": f"{name} timer is done", "sub": sub}
@@ -238,9 +245,11 @@ def live_state(announcer, now=None):
     ringing = data["ringing"]
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
-            "big": big_request, "commands": commands, "tweaks": tweaks(now), "office": office.office_state(now),
+            "big": big_request, "commands": commands, "study": study.wall_state(now), "tweaks": tweaks(now),
+            "office": office.office_state(now),
             "speaking": announcer.words_playing, "speech": announcer.words,
             "started": health.started.isoformat(timespec="seconds")}
-# The feed hears about every change to the timers and the ringing, and to John's office
+# The feed hears about every change to the timers and the ringing, the study session, and John's office
 timers.listeners.append(poke)
+study.listeners.append(poke)
 office.listeners.append(poke)

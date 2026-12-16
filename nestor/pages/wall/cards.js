@@ -659,12 +659,14 @@ function chipHtml(timer, now) {
     `<b>${esc(timer.label)}</b>${clockLeft(left)}</span>`;
 }
 
-// The ringing card over the left side: what's ringing, with Stop and Snooze side by side
+// The ringing card over the left side: what's ringing, with Stop and Snooze side by side (a study session's switch
+// has Stop only: its next switch keeps its time)
 function ringCard() {
+  const snooze = live.ringing.kind === "study" ? "" :
+    '<button class="ghost snooze" type="button" data-ring="snooze">Snooze 9 min</button>';
   return `<div class="gelcard urgent ringcard"><div class="label" style="background:rgba(80,30,0,0.35)">` +
     `${esc(live.ringing.sub)}</div><div class="rtitle">${esc(live.ringing.title)}</div><div class="rbtns">` +
-    '<button class="gel bigstop" type="button" data-ring="stop">Stop</button>' +
-    '<button class="ghost snooze" type="button" data-ring="snooze">Snooze 9 min</button></div></div>';
+    '<button class="gel bigstop" type="button" data-ring="stop">Stop</button>' + snooze + '</div></div>';
 }
 
 // Show a short message at the bottom of the screen after a tap
@@ -776,6 +778,7 @@ function showClock() {
   const clock = document.getElementById("clock");
   drawNight();
   drawTweaks();
+  drawStudy();
   reportScreen();
 
   // The toast goes after its time
@@ -1382,6 +1385,7 @@ function followLive() {
   feed.addEventListener("live", (event) => {
     const before = live;
     live = JSON.parse(event.data);
+    studyHeard();
 
     // A Nestor that started after this page loaded may have a newer page: load it
     if (before.started && live.started && live.started !== before.started) {

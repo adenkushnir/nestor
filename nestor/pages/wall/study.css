@@ -1,0 +1,20 @@
+/* The study session's full-screen card (study.js): plain words, lots of empty space, light before sunset and dark
+   after. It sits over the night clock, under the dimmer and the screen-off black. */
+.studycard { position: absolute; inset: 0; z-index: 21; display: none; overflow: hidden;
+  --study-bg: #161512; --study-ink: #F2EFE8; --study-small: #B3B3B3; --study-amber: #EF9F27; --study-green: #5DCAA5;
+  --study-track: #33312C; background: var(--study-bg); color: var(--study-ink); }
+.studycard.light { --study-bg: #F5F1E6; --study-ink: #1F1D1A; --study-small: #5E5E5E; --study-amber: #BA7517;
+  --study-green: #1D9E75; --study-track: #DDD5C2; }
+.studycard.amber { --study-tone: var(--study-amber); }
+.studycard.green { --study-tone: var(--study-green); }
+.studycard.gray { --study-tone: var(--study-small); }
+.studycard.on { display: block; }
+.studywords { position: absolute; left: 48px; right: 48px; top: 0; bottom: 10px; display: flex;
+  flex-direction: column; justify-content: center; }
+.studyline { font-size: 118px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.02; white-space: nowrap; }
+.studyline.second { color: var(--study-tone); }
+.studysmall { margin-top: 26px; font-size: 30px; font-weight: 400; color: var(--study-small); white-space: nowrap; }
+.studyclose { position: absolute; top: 6px; right: 8px; min-width: 64px; height: 44px; padding: 0 12px; border: 0;
+  background: transparent; color: var(--study-small); font-family: inherit; font-size: 15px; cursor: none; }
+.studybar { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--study-track); }
+.studyfill { height: 100%; width: 0; background: var(--study-tone); }
