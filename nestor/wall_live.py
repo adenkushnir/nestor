@@ -216,7 +216,9 @@ def ring_card(item, now):
 
     # A study session's switch says it; timers name their label or length; alarms show the time and their label
     if item["kind"] == "study":
-        return {"kind": "study", "title": item["line"].rstrip("."), "sub": "Study session"}
+        line1, line2 = study.ring_lines(item["line"])
+        return {"kind": "study", "title": item["line"].rstrip("."), "sub": "Study session", "line1": line1,
+                "line2": line2}
     elif item["kind"] == "timer":
         name = item["label"].capitalize() if item.get("label") else f"{minutes} min" if minutes else "Your"
         sub = f"Timer · {minutes} min" if minutes else "Timer"

@@ -1,8 +1,9 @@
 // The study session's full-screen card: two big lines ("Focus" / "until five."), a small line updated once a
 // minute, and a thin bar along the bottom that fills as the block goes by. Nestor sends every stretch of the session
 // with its words (live.study.segments); this picks the one for now, fills in the minutes left, and draws it light
-// before sunset and dark after. Hidden while something rings, a bigger screen or John's office is open, or it was
-// closed.
+// before sunset and dark after. Hidden while something else rings, a bigger screen or John's office is open, or it was
+// closed. While one of its own switches rings, it comes up (even when closed) with the switch's words as its big lines
+// and a Stop button under them, then goes back to how it was.
 const STUDY_WIDTH = 704;  // The widest a big line may be: the wall's 800 less 48 on each side
 const STUDY_SIZE = 118;  // The big lines' size when they fit
 let studyDrawn = "";  // What the card last drew, so the words are only redrawn when they change
@@ -19,10 +20,15 @@ function studyMinutes(minutes) {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
-// Is the card up now
+// The study switch ringing now ({line1, line2} from Nestor), or null when nothing (or something else) rings
+function studyRing() {
+  return live.study && live.ringing && live.ringing.kind === "study" ? live.ringing : null;
+}
+
+// Is the card up now: always while its own switch rings, otherwise unless it was closed or something covers it
 function studyShowing(now) {
-  return Boolean(live.study && !live.study.closed && studyClosing !== live.study.id && studySegment(now) &&
-    !live.ringing && !big.open && !officeShowing());
+  return Boolean(studyRing() || (live.study && !live.study.closed && studyClosing !== live.study.id &&
+    studySegment(now) && !live.ringing && !big.open && !officeShowing()));
 }
 
 // Light before sunset (from sunrise), dark after
@@ -44,20 +50,29 @@ function drawStudy() {
     return;
   }
   wall.night = true;  // the scene rests behind the card
-  const segment = studySegment(now);
+  const ring = studyRing();
+  const segment = studySegment(now) || {line1: "", line2: "", tone: "gray", small: "", bar: "full"};
   const left = Math.max(1, Math.ceil((new Date(segment.to) - now) / 60000));
   const small = segment.small.replace("{left}", studyMinutes(left));
   const theme = studyTheme(now);
-  const key = JSON.stringify([segment.line1, segment.line2, segment.tone, small, theme]);
+  const words = ring ? [ring.line1 || ring.title, ring.line2 || ""] : [segment.line1, segment.line2];
+  const key = JSON.stringify([words, segment.tone, ring ? "ringing" : small, theme]);
 
   // New words (or a new look): draw them, and shrink the big lines if one doesn't fit
   if (key !== studyDrawn) {
     studyDrawn = key;
-    card.className = `studycard on ${theme} ${segment.tone}`;
+    card.className = `studycard on ${theme} ${segment.tone}${ring ? " ringing" : ""}`;
+    const under = ring ? '<button class="studystop" type="button">Stop</button>' :
+      `<div class="studysmall">${esc(small)}</div>`;
     card.innerHTML = '<button class="studyclose" type="button">Close</button><div class="studywords">' +
-      `<div class="studyline">${esc(segment.line1)}</div><div class="studyline second">${esc(segment.line2)}</div>` +
-      `<div class="studysmall">${esc(small)}</div></div><div class="studybar"><div class="studyfill"></div></div>`;
+      `<div class="studyline">${esc(words[0])}</div><div class="studyline second">${esc(words[1])}</div>` +
+      `${under}</div><div class="studybar"><div class="studyfill"></div></div>`;
     card.querySelector(".studyclose").addEventListener("click", closeStudy);
+
+    // Stop goes straight to Nestor, whatever else the wall is doing
+    if (ring) {
+      card.querySelector(".studystop").addEventListener("click", stopStudyRing);
+    }
     fitStudyLines(card);
   }
   const fill = segment.bar === "full" ? 1 : segment.bar === "empty" ? 0 :
@@ -84,6 +99,12 @@ function fitStudyLines(card) {
       line.style.fontSize = `${size}px`;
     }
   }
+}
+
+// Stop the switch that's ringing (as the ring card's Stop does); the card goes back to how it was once Nestor says so
+function stopStudyRing(event) {
+  event.stopPropagation();  // the wall's own tap handling stays out of it
+  ringButton("stop");
 }
 
 // Close the card: it stays closed until it's asked for again ("pull up the study timer")

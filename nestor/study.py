@@ -381,6 +381,15 @@ def end_session(now=None):
     return {"ended": True, "blocks_done": done, "blocks": total,
             "said": f"That's it for now: {done} of {total} blocks done."}
 
+# A switch's words as the card's two big lines while it rings: "Break time, 15 minutes." → "Break time", "15 minutes."
+def ring_lines(line):
+    first, _, second = line.rpartition(", ")
+
+    # A line without a comma goes on the first line alone
+    if not first:
+        return second.rstrip("."), ""
+    return first, second
+
 # Every switch the session rings for, in order: (moment, what it says). A later start rings too; an early end doesn't.
 def switches(session):
     found = []

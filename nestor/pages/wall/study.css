@@ -16,5 +16,9 @@
 .studysmall { margin-top: 26px; font-size: 30px; font-weight: 400; color: var(--study-small); white-space: nowrap; }
 .studyclose { position: absolute; top: 6px; right: 8px; min-width: 64px; height: 44px; padding: 0 12px; border: 0;
   background: transparent; color: var(--study-small); font-family: inherit; font-size: 15px; cursor: none; }
+.studycard.ringing .studyclose { display: none; }
+.studystop { align-self: flex-start; margin-top: 30px; width: 260px; height: 80px; border: 0; border-radius: 999px;
+  background: var(--study-tone); color: var(--study-bg); font-family: inherit; font-size: 34px; font-weight: 700;
+  cursor: none; }
 .studybar { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--study-track); }
 .studyfill { height: 100%; width: 0; background: var(--study-tone); }
