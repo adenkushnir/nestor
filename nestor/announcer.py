@@ -15,6 +15,12 @@ from nestor.config import DATA_DIR
 from nestor.quiet import QuietHours
 from nestor.storage import read_json
 from nestor.storage import write_json
+
+# The audio library reads how long a speech file lasts (without it, the speech's word timings are used)
+try:
+    import soundfile
+except ImportError:
+    soundfile = None
 MAX_TEXT_LENGTH = 1000
 HELD_PATH = os.path.join(DATA_DIR, "held_alerts.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "alert_history.json")
@@ -67,6 +73,47 @@ def read_held():
 def write_held(held_alerts):
     write_json(HELD_PATH, held_alerts)
 
+# How many seconds a speech file in the cache folder lasts, or None if that can't be told
+def audio_seconds(file_name):
+    # The file itself says how long it is; failing that, a second after its last word
+    try:
+        return soundfile.info(os.path.join(tts.CACHE_DIR, file_name)).duration
+    except Exception:
+        spans = tts.speech_spans(file_name)
+        return spans[-1][1] + 1.0 if spans else None
+
+# What a queued job's items add up to: ("spoken", None) when all played, ("failed", what went wrong) when any failed,
+# ("interrupted", None) when John cut in first; a job whose items never got an outcome failed
+def batch_result(outcomes, item_count):
+    errors = [error for outcome, error in outcomes if outcome == "failed"]
+
+    # Failures first, then a cut-short batch, then success
+    if errors:
+        return "failed", errors[0]
+    elif len(outcomes) < item_count:
+        return "failed", "the announcement stopped before this was played"
+    elif any(outcome == "interrupted" for outcome, error in outcomes):
+        return "interrupted", None
+    else:
+        return "spoken", None
+
+# The event say() and sound() return: set once the messages were played or failed; result then says which
+# ("spoken", "failed" or "interrupted") and error what went wrong
+class Done(threading.Event):
+    # Not finished yet
+    def __init__(self):
+        super().__init__()
+        self.result = None
+        self.error = None
+
+    # Finish with a result (only the first one counts)
+    def finish(self, result, error=None):
+        # A finished event keeps its first result
+        if not self.is_set():
+            self.result = result
+            self.error = error
+            self.set()
+
 # Speaks messages on the speaker in the order they arrive, never two at once
 class Announcer:
     # Start the worker that plays queued messages, and the one that releases held alerts in the morning
@@ -96,7 +143,7 @@ class Announcer:
         if isinstance(texts, str):
             texts = [texts]
         texts = [text.strip()[:MAX_TEXT_LENGTH] for text in texts if text.strip()]
-        done = threading.Event()
+        done = Done()
         self.jobs.put((texts, done, with_chime, volume))
         return done
 
@@ -104,7 +151,7 @@ class Announcer:
     # as an mp3) with no chime, and return an event set once it has played. Sounds don't count as speaking, so John
     # keeps what's said right after them.
     def sound(self, file_name, seconds, volume=None, content_type="audio/wav"):
-        done = threading.Event()
+        done = Done()
         self.jobs.put(([{"sound": file_name, "seconds": seconds, "type": content_type}], done, False, volume))
         return done
 
@@ -132,15 +179,18 @@ class Announcer:
         # Empty the queue, telling anyone waiting that their messages are finished
         while not self.jobs.empty():
             items, done, wants_chime, volume = self.jobs.get_nowait()
-            done.set()
+            done.finish("interrupted")
         self.speaker.interrupted.set()
 
     # Speak an alert now, or hold it during quiet hours; source says where it came from ("github", "reminder",
     # "datebook", ...). expires ("2026-11-17T18:40:00") drops it if it can't be spoken by then, and key skips repeats.
-    # Returns what happened: "spoken", "held", "dropped" or "repeat".
-    def alert(self, text, source="other", expires=None, key=None):
+    # Returns what happened: "spoken", "held", "dropped" or "repeat". With wait_seconds, a spoken alert is waited on
+    # (up to that long) and the result is how it really went: "spoken", "failed", "interrupted", or "queued" if it
+    # hasn't finished by then.
+    def alert(self, text, source="other", expires=None, key=None, wait_seconds=None):
         text = text.strip()[:MAX_TEXT_LENGTH]
         now = datetime.datetime.now()
+        done = None
 
         # Every alert goes in the history; at night it is also saved for the morning instead of spoken
         with self.held_lock:
@@ -157,12 +207,21 @@ class Announcer:
                 log.info("Holding until quiet hours end: %s", text)
             else:
                 status = "spoken"
-                self.say(text)
+                done = self.say(text)
 
                 # The lights flash along (white, or amber for a leave-by and red for "leave now")
                 if govee.lights:
                     govee.lights.alert(text, source, key or "")
-            add_to_history(text, source, status, key, expires)
+
+            # An alert that is waited on goes in the history once it's known how it went
+            if not (done and wait_seconds):
+                add_to_history(text, source, status, key, expires)
+
+        # Wait to hear how it went, when asked to
+        if done and wait_seconds:
+            done.wait(wait_seconds)
+            status = done.result if done.result in ("spoken", "failed", "interrupted") else "queued"
+            add_to_history(text, source, "spoken" if status == "queued" else status, key, expires)
         return status
 
     # Background loop: once quiet hours are over, play any alerts that were held
@@ -214,29 +273,36 @@ class Announcer:
             self.playing = True
             self.speaking = any(not isinstance(item, dict) for items, done, wants_chime, volume in batch
                                 for item in items)
+            outcomes = []
 
             # A failed batch is logged and the worker carries on with the next one
             try:
-                self.announce([item for items, done, wants_chime, volume in batch for item in items],
-                              any(wants_chime for items, done, wants_chime, volume in batch),
-                              max(volumes) if volumes else None)
+                outcomes = self.announce([item for items, done, wants_chime, volume in batch for item in items],
+                                         any(wants_chime for items, done, wants_chime, volume in batch),
+                                         max(volumes) if volumes else None)
             except Exception as error:
                 log.error("Announcement failed: %s", error)
+                outcomes = [("failed", str(error))] * sum(len(items) for items, done, wants_chime, volume in batch)
             finally:
                 self.playing = False
                 self.speaking = False
+                position = 0
 
-                # Tell everyone waiting on these messages that they are finished
+                # Tell everyone waiting on these messages how their own ones went
                 for items, done, wants_chime, volume in batch:
-                    done.set()
+                    own = outcomes[position:position + len(items)]
+                    position += len(items)
+                    done.finish(*batch_result(own, len(items)))
 
     # Play a list of messages and sounds: make the audio first, then the chime (if wanted), each item in turn, and
     # restore the speaker. A message is text; a sound is {"sound": file name, "seconds": length}. interrupt() ends the
-    # batch early.
+    # batch early. A chime or item that fails is logged and the rest still play. Returns each item's outcome, in
+    # order: ("played", None), ("failed", what went wrong) or ("interrupted", None).
     def announce(self, items, wants_chime=True, volume=None):
         # An empty batch has nothing to say
         if not items:
-            return
+            return []
+        outcomes = []
         audio = [item if isinstance(item, dict) else {"text": item, "speech": radio_voice.speech(item, self.voice,
                  self.voice_rate, self.voice_pitch)} for item in items]  # the radio voice while it's on
         saved = self.speaker.snapshot()
@@ -249,30 +315,48 @@ class Announcer:
             if volume is not None:
                 self.speaker.set_volume(volume)
 
-            # The chime is optional in config.yaml, and left out for John's sounds and answers
+            # The chime is optional in config.yaml, and left out for John's sounds and answers; one that fails doesn't
+            # stop the words
             if self.chime_file and wants_chime:
-                self.speaker.play_and_wait(self.media_url(self.chime_file), "audio/wav",
-                                           expected_seconds=chime.CHIME_SECONDS)
+                # A failed chime is only noted
+                try:
+                    self.speaker.play_and_wait(self.media_url(self.chime_file), "audio/wav",
+                                               expected_seconds=chime.CHIME_SECONDS)
+                except RuntimeError as error:
+                    log.warning("The chime didn't play (%s); going on with the words", error)
 
             # Play each sound or message in turn, stopping if John cuts in
             for item in audio:
-                # Sounds (short WAVs and John's spoken clips) are timed by their known length; messages are speech
-                if "sound" in item:
-                    result = self.speaker.play_and_wait(self.media_url(item["sound"]), item.get("type", "audio/wav"),
-                                                        expected_seconds=item["seconds"])
-                else:
-                    log.info("Speaking: %s", item["text"])
-                    spans = tts.speech_spans(item["speech"])
-                    result = self.speaker.play_and_wait(self.media_url(item["speech"]), "audio/mpeg",
-                                                        on_start=lambda: self.set_words_playing(True, spans))
-
                 # Once John cuts in, the rest of the batch is skipped
-                if result == "interrupted":
-                    break
+                if self.speaker.interrupted.is_set():
+                    outcomes.append(("interrupted", None))
+                    continue
+
+                # A sound or message that fails is noted, and the next one still plays
+                try:
+                    result = self.play_item(item)
+                except RuntimeError as error:
+                    log.error("Announcement failed: %s", error)
+                    outcomes.append(("failed", str(error)))
+                    continue
+                outcomes.append(("interrupted" if result == "interrupted" else "played", None))
         finally:
             self.set_words_playing(False)
             self.speaker.restore(saved, restore_volume=volume is not None)
             spotify.undo_duck()
+        return outcomes
+
+    # Play one sound or message; returns "done" or "interrupted" (raises RuntimeError if the speaker didn't play it)
+    def play_item(self, item):
+        # Sounds (short WAVs and John's spoken clips) are timed by their known length; messages are speech
+        if "sound" in item:
+            return self.speaker.play_and_wait(self.media_url(item["sound"]), item.get("type", "audio/wav"),
+                                              expected_seconds=item["seconds"])
+        log.info("Speaking: %s", item["text"])
+        spans = tts.speech_spans(item["speech"])
+        return self.speaker.play_and_wait(self.media_url(item["speech"]), "audio/mpeg",
+                                          on_start=lambda: self.set_words_playing(True, spans),
+                                          length_seconds=audio_seconds(item["speech"]))
 
     # Address the speaker uses to fetch a file from Nestor's web server
     def media_url(self, file_name):

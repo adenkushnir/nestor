@@ -62,7 +62,23 @@ class Speaker:
         self.host = self.cast.cast_info.host
         self.play_counter = 0
         self.interrupted = threading.Event()  # Set to cut short what's playing now
+        self.load_failed = None  # The speaker's error code when it refuses to load what play_and_wait sent
+        self.watched_url = None  # The URL play_and_wait is playing now
+        self.started_at = None  # When the speaker first said it was playing that URL
+        self.cast.media_controller.register_status_listener(self)
         log.info("Connected to %s at %s", self.name, self.host)
+
+    # Media status listener: note the moment the URL being played starts, since the speaker can go from playing to an
+    # error within 30 ms, too quick for play_and_wait's polling to see
+    def new_media_status(self, status):
+        # Only the first playing status of the URL being played counts
+        if (self.started_at is None and self.watched_url and status.content_id == self.watched_url
+                and status.player_state in ACTIVE_STATES):
+            self.started_at = time.time()
+
+    # Media status listener: the speaker refused to load the media (a real failure, unlike its late errors)
+    def load_media_failed(self, queue_item_id, error_code):
+        self.load_failed = error_code
 
     # Set the speaker volume (0.0 to 1.0)
     def set_volume(self, volume):
@@ -107,38 +123,69 @@ class Speaker:
 
     # Play one audio URL and block until it has finished (or a timeout passes). expected_seconds is for clips the
     # speaker never reports as finished (Google Home Speaker hangs ~30 s after WAV files): done once that long played.
-    # Returns "done", or "interrupted" if interrupt() cut it short. on_start is called (with nothing) the moment the
-    # sound itself starts.
-    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180, on_start=None):
+    # length_seconds is how long the audio lasts, for when the speaker reports an error after it started playing
+    # (since Dec 2026 it does that for most sounds while still playing them in full): it is then waited out.
+    # Returns "done", or "interrupted" if interrupt() cut it short; raises RuntimeError only when the speaker never
+    # started the sound. on_start is called (with nothing) the moment the sound itself starts.
+    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180, on_start=None,
+                      length_seconds=None):
         # A unique query string means the status for this play can't be mixed up with an earlier one
         self.play_counter += 1
         unique_url = f"{url}?play={int(time.time())}-{self.play_counter}"
         media = self.cast.media_controller
+        self.load_failed = None
+        self.watched_url = unique_url
+        self.started_at = None
         media.play_media(unique_url, content_type, stream_type="BUFFERED")
         media.block_until_active(timeout=15)
         start_deadline = time.time() + 15
         end_deadline = time.time() + max_seconds
         playing_since = None
+        session_id = None  # The speaker's media session for this play, once it names one
+        errored_at = None  # When the speaker reported an error after the sound had started
+        sound_seconds = expected_seconds or length_seconds or 0
 
         # Poll the player: wait for this URL to start, then for it to finish
         while time.time() < end_deadline:
             media_status = media.status
             is_this_media = media_status.content_id == unique_url
+
+            # The first status for this URL names its session; a status from any other session isn't about it
+            if is_this_media and session_id is None:
+                session_id = media_status.media_session_id
+            elif is_this_media and media_status.media_session_id != session_id:
+                is_this_media = False
             player_state = media_status.player_state
+            is_error = is_this_media and player_state == MEDIA_PLAYER_STATE_IDLE and media_status.idle_reason == "ERROR"
+
+            # The start is the listener's moment, or the first playing status seen here
+            if playing_since is None and self.started_at is not None:
+                playing_since = self.started_at
+            elif playing_since is None and is_this_media and player_state in ACTIVE_STATES:
+                playing_since = time.time()
 
             # Whoever asked hears the moment the sound starts (loading it doesn't count), once
-            if on_start and is_this_media and player_state == MEDIA_PLAYER_STATE_PLAYING:
+            if on_start and playing_since:
                 on_start()
                 on_start = None
 
-            # Note when playback begins, stop early if interrupted, and stop waiting once it is over
+            # Stop early if interrupted, fail on a sound the speaker refused or never started, and stop waiting once
+            # it is over
             if self.interrupted.is_set():
                 media.stop()
                 return "interrupted"
-            elif is_this_media and player_state in ACTIVE_STATES and playing_since is None:
-                playing_since = time.time()
-            elif is_this_media and player_state == MEDIA_PLAYER_STATE_IDLE and media_status.idle_reason == "ERROR":
+            elif self.load_failed is not None and not playing_since:
+                raise RuntimeError(f"Speaker could not load {url} (error {self.load_failed})")
+            elif is_error and not playing_since:
                 raise RuntimeError(f"Speaker could not play {url}")
+            elif is_error and errored_at is None:
+                errored_at = time.time()
+                log.info("The speaker reported an error after it started %s; letting its %.1f s play out", url,
+                         sound_seconds)
+            elif errored_at and time.time() - playing_since >= sound_seconds + 0.3:
+                return "done"
+            elif errored_at:
+                pass
             elif is_this_media and player_state == MEDIA_PLAYER_STATE_IDLE and (
                     playing_since or media_status.idle_reason == "FINISHED"):
                 return "done"
