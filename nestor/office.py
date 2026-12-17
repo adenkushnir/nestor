@@ -93,12 +93,9 @@ def tap_line(what, session_id="", now=None):
 
     # Each thing tapped has its own lines
     if what in ("john", "tab") and session:
-        seconds = (now - datetime.datetime.fromisoformat(session["started"])).total_seconds()
-        finished_at = clock_text(datetime.datetime.fromisoformat(session["since"]))
-        return office_lines.session_line(session["state"], session["project"], seconds, finished_at)
+        return office_lines.session_line(session["state"], session["project"])
     elif what == "john":
-        last = state["closed"][0] if state["closed"] else {"project": "", "time": ""}
-        return office_lines.quiet_line(last["project"], last["time"])
+        return office_lines.quiet_line(state["closed"][0]["project"] if state["closed"] else "")
     elif what == "phone" and session and session["state"] == "needs":
         return office_lines.question_line(session["project"], session["question"])
     elif what == "phone":
