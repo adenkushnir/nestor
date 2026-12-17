@@ -168,6 +168,7 @@ class LiveHearing:
                     if event.type == "conversation.item.input_audio_transcription.completed":
                         self.words = (event.transcript or "").strip()
                         log.info("OpenAI heard it live, %.1f s after you stopped", time.time() - ended)
+                        self.done.set()  # John goes on now: closing the connection can take OpenAI a second or two
                         return
                     elif event.type == "error" or event.type.endswith("failed"):
                         raise RuntimeError(getattr(event, "error", None) or event.type)

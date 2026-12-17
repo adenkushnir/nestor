@@ -2,6 +2,7 @@
 # fails, and Whisper (not Vosk) hearing "Hey John" and filling in wherever it's installed
 # (run with: .venv/Scripts/python -m unittest discover tests)
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -10,18 +11,20 @@ from nestor import speech_to_text
 
 # A stand-in for OpenAI's live connection: keeps what's sent and answers a commit with the given words (or an error)
 class FakeConnection:
-    # Remember what to answer with
-    def __init__(self, words=None, error=None):
+    # Remember what to answer with, and how long closing takes
+    def __init__(self, words=None, error=None, closing_seconds=0):
         self.sent = []
         self.words = words
         self.error = error
+        self.closing_seconds = closing_seconds
 
     # Opened with "with"
     def __enter__(self):
         return self
 
-    # Closed at the end of "with"
+    # Closed at the end of "with" (waiting for OpenAI's goodbye)
     def __exit__(self, *details):
+        time.sleep(self.closing_seconds)
         return False
 
     # Keep each message sent
@@ -55,6 +58,14 @@ class LiveHearingTest(unittest.TestCase):
         session = connection.sent[0]["session"]["audio"]["input"]
         self.assertEqual(session["format"]["rate"], 24000)
         self.assertIsNone(session["turn_detection"])
+
+    # The words reach John as soon as they arrive, not after the connection has closed
+    def test_words_before_the_close(self):
+        connection = FakeConnection(words="What's the weather outside?", closing_seconds=2)
+        live = speech_to_text.LiveHearing(fake_client(connection), "gpt-live-transcribe")
+        started = time.time()
+        self.assertEqual(live.finish(), "What's the weather outside?")
+        self.assertLess(time.time() - started, 1)
 
     # A recording that started again throws away what was sent
     def test_clear_starts_afresh(self):
