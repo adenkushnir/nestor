@@ -92,7 +92,7 @@ const GLOW_COLOURS = {listening: "190, 70, 255", thinking: "255, 190, 106", talk
   followup: "190, 70, 255"};
 const GLOW_WIDTH = 28;
 let glowShown = "";  // The state and night the glow was last drawn for (steady, so only a change redraws it)
-const EDGES = [[0, 0, 800, 0], [800, 0, 800, 480], [800, 480, 0, 480], [0, 480, 0, 0]];
+const EDGES = [[0, 0, 800, 0], [800, 0, 800, 500], [800, 500, 0, 500], [0, 500, 0, 0]];
 const light = {name: "morning", from: "morning", to: "morning", mix: 0, late: 0};
 const hare = {x: 212, y: 300, tall: 72, facing: 1, spot: "tree", pose: "stand", fromPose: "stand", poseAt: 0,
   walk: null, idle: null, nextActAt: 4000, play: null, stride: 0};
@@ -566,10 +566,26 @@ const hareLayer = document.createElement("canvas");
 hareLayer.width = GAP.width;
 hareLayer.height = GAP.height;
 
+// Give John's canvas, and the layer he's drawn on first, the screen's real pixels, so he isn't drawn small and then
+// blown up blurry; returns how many canvas pixels there are to a wall pixel
+function sizeActor(actor) {
+  const sharpness = Math.max(1, screenScale * (window.devicePixelRatio || 1));
+  const width = Math.round(GAP.width * sharpness);
+
+  // Only a new window size resizes them (resizing clears a canvas)
+  if (actor.width !== width) {
+    actor.width = hareLayer.width = width;
+    actor.height = hareLayer.height = Math.round(GAP.height * sharpness);
+  }
+  return sharpness;
+}
+
 // Draw the hare (with his shadow, the pose fade and the light's tint) onto a pen
 function drawHare(pen, now) {
   const layerPen = hareLayer.getContext("2d");
+  const sharpness = hareLayer.width / GAP.width;
   const fade = Math.min(1, (now - hare.poseAt) / 300);
+  layerPen.setTransform(sharpness, 0, 0, sharpness, 0, 0);  // drawn in wall pixels, kept at the screen's
   layerPen.globalCompositeOperation = "source-over";
   layerPen.clearRect(0, 0, 800, 480);
 
@@ -590,7 +606,7 @@ function drawHare(pen, now) {
   pen.beginPath();
   pen.ellipse(hare.x, hare.y, width * 0.6, hare.tall * 0.035, 0, 0, Math.PI * 2);
   pen.fill();
-  pen.drawImage(hareLayer, 0, 0);
+  pen.drawImage(hareLayer, 0, 0, GAP.width, GAP.height);
 }
 
 // Make the raindrops, snowflakes and fog banks for the weather now (only in the open gap)
@@ -913,7 +929,7 @@ function drawGlow() {
     return;
   }
   const pen = document.getElementById("edgeglow").getContext("2d");
-  pen.clearRect(0, 0, 800, 480);
+  pen.clearRect(0, 0, 800, 500);
   drawn.edgeglow = true;
   glowShown = shown;
 
@@ -1005,7 +1021,10 @@ function frame(now) {
     return;
   }
   direct(now);
-  const pen = document.getElementById("actor").getContext("2d");
+  const actor = document.getElementById("actor");
+  const sharpness = sizeActor(actor);
+  const pen = actor.getContext("2d");
+  pen.setTransform(sharpness, 0, 0, sharpness, 0, 0);
   pen.clearRect(0, 0, GAP.width, GAP.height);
   drawHare(pen, now);
   drawWeather(now);

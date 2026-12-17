@@ -53,7 +53,7 @@ const OFFICE_SHUT = {
   dozingtalk: "111111000011011001110010110000001111111010001100110110110011111110110110011001111111",
   lampofftalk: "110010000000011010110010111111001000100000110100110011001001111100101100011111111000100110000111"};
 const OFFICE_FAN = {rows: 8, box: [290, 16, 220, 50]};  // The ceiling fan's patch, the same in every pose
-// Where things are in the picture (px on the 800 by 480 screen): each tap spot's left, top, width and height, the
+// Where things are in the picture (px on the 800 by 480 office picture): each tap spot's left, top, width and height, the
 // middle of the phone (for its rings) and John's eyes (for their flare)
 const OFFICE_SPOTS = {lamp: [240, 205, 72, 80], radio: [96, 150, 88, 80], cabinet: [76, 266, 96, 96],
   phone: [498, 266, 76, 68], record: [594, 232, 76, 72], john: [356, 170, 94, 120], door: [684, 120, 92, 250]};
@@ -410,11 +410,11 @@ function buildOffice() {
     `height:${height}px"></div>`).join("");
   const clips = Object.entries(OFFICE_CLIPS).map(([name, clip]) =>
     officeSheet(`officeClip-${name}`, clip.talks ? " otalk" : "", `office-move-${name}`, clip)).join("");
-  document.getElementById("office").innerHTML = '<div class="opose" id="officeBase"></div>' +
+  document.getElementById("office").innerHTML = '<div class="opicture"><div class="opose" id="officeBase"></div>' +
     `<div class="opose" id="officeTop"></div>${officeSheet("officeFan", " ofan on", "office-fan", OFFICE_FAN)}` +
     `${rain}${clips}<div class="osweep"></div>` +
     '<div class="oflick" id="officeFlick"></div><div class="odim" id="officeDim"></div>' + spots +
-    '<div id="officeOver"></div><div class="ostrip" id="officeStrip"></div>';
+    '<div id="officeOver"></div></div><div class="ostrip" id="officeStrip"></div>';
   office.pictures = OFFICE_POSES.map((pose) => {
     const picture = new Image();
     picture.src = `screen/img/office-${pose}.webp`;

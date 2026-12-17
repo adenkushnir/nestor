@@ -3,6 +3,10 @@
    that move John and the ceiling fan (sheets of frames stepping behind a small window) */
 .office { position: absolute; inset: 0; z-index: 16; display: none; background: #000; color: #f3efe6; }
 .office.open { display: block; }
+/* The office's pictures are 800 x 480: everything drawn on them grows 4% to fill the 800 x 500 wall (17 px off each side),
+   while the strip along the top keeps its size */
+.opicture { position: absolute; left: 0; top: 0; width: 800px; height: 480px; transform-origin: 400px 0;
+  transform: scale(1.0417); }
 .opose { position: absolute; inset: 0; background-size: 800px 480px; background-repeat: no-repeat; }
 .cardlayer.overoffice { z-index: 17; }
 .orain { position: absolute; left: 320px; top: 130px; width: 258px; height: 138px; overflow: hidden;
