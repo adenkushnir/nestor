@@ -19,6 +19,7 @@ from nestor import datebook
 from nestor import govee
 from nestor import health
 from nestor import spotify
+from nestor import study
 from nestor import timers
 from nestor import trains
 from nestor import wall_cards
@@ -271,12 +272,19 @@ def loop_status(name, now):
         return status("ok", health.read("timers").get("ok_at"), note="ringing now")
     found = from_record(name, now, every)
     failing = [f"{card['name']} ({card['error']})" for card in wall_cards.read_store()["cards"]
-               if card.get("error")] if name == "cards" else []
+               if card.get("error") and not card.get("moved")] if name == "cards" else []
 
     # Cards that couldn't update are named
     if failing:
         found["note"] = "couldn't update: " + "; ".join(failing)
     return found
+
+# The job that rings a study session's switches: running, and when its last round was
+def study_status(now):
+    # Off where this Nestor doesn't run it (trial mode)
+    if not parts.get("study"):
+        return status("off", note="not running here (trial mode)")
+    return from_record("study", now, study.CHECK_SECONDS)
 
 # The Govee lights found on the Wi-Fi
 def lights_status(now):
@@ -347,7 +355,8 @@ def service_status(now):
 # Each job and feed's health, by name
 STATUS = {"weather": weather_status, "datebook": datebook_status, "calendar": calendar_status,
           "trains": trains_status, "buses": buses_status, "music": music_status, "lights": lights_status,
-          "john": john_status, "speaker": speaker_status, "wall": wall_status, "service": service_status}
+          "john": john_status, "speaker": speaker_status, "wall": wall_status, "service": service_status,
+          "study": study_status}
 
 # One job or feed's health with its line for reading: "weather: BROKEN. Last success Dec 7 6:00 AM. Last error Dec 8
 # 6:00 AM: 401 Unauthorized from Open-Meteo. Next run: ..."
