@@ -317,6 +317,18 @@ class MoveTests(CardTypesTestCase):
         self.assertEqual(card_types.delete_moved_cards(), [card["name"] for card in old[:5]])
         self.assertEqual(len(wall_cards.read_store()["cards"]), 1)
 
+# The wall's live feed carries the cards
+class LiveFeedTests(CardTypesTestCase):
+    # The feed has the types, the cards up and what's asking
+    def test_live_state_has_cards(self):
+        from nestor import wall_live
+        announcer = mock.Mock(words_playing=False, words="")
+        announcer.quiet_hours.is_quiet.return_value = False
+        card_types.request("timer", {}, now=NOW)
+        feed = wall_live.live_state(announcer, NOW)
+        self.assertEqual(len(feed["cards"]["types"]), 13)
+        self.assertEqual(feed["cards"]["asking"]["question"], "How long, boss?")
+
 # Lengths and names read the way people say them
 class WordsTests(unittest.TestCase):
     # Spoken lengths
