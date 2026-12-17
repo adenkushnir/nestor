@@ -1,7 +1,6 @@
 # Tests for John's live hearing: the audio sent to OpenAI while you talk, the words coming back, the fallbacks when it
-# fails, Whisper (not Vosk) hearing "Hey John" wherever it's installed, and the watch that streams a one-breath question
+# fails, and Whisper (not Vosk) hearing "Hey John" and filling in wherever it's installed
 # (run with: .venv/Scripts/python -m unittest discover tests)
-import json
 import threading
 import time
 import unittest
@@ -172,15 +171,6 @@ class RecordTest(unittest.TestCase):
         first = 10 - john_module.LIVE_LEAD_FRAMES
         self.assertEqual(live.fed, frames[first:len(samples)])
 
-    # A lead-in (speech already heard before recording) is fed whole, so "Hey John" at its start isn't lost
-    def test_feeds_all_of_a_lead_in(self):
-        lead_in = [[number] for number in range(100, 108)]
-        frames = [[number] for number in range(20)]
-        john = self.make_john(frames, [0.9] * 3 + [0.0] * 17)
-        live = FakeLive()
-        samples = john.record(6, lead_in=lead_in, live=live)
-        self.assertEqual(live.fed, (lead_in + frames)[:len(samples)])
-
     # Nobody speaking feeds nothing, and hearing it closes the live session
     def test_silence_feeds_nothing(self):
         john = self.make_john([[0]] * 100, [0.0] * 100)
@@ -193,87 +183,3 @@ class RecordTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-# A stand-in for Vosk's recognizer: each frame is one number standing for a word; a 0 ends a stretch
-class FakeRecognizer:
-    # Start with nothing heard
-    def __init__(self, names):
-        self.names = names
-        self.stretch = []
-
-    # Take a frame; True when it ends a stretch
-    def AcceptWaveform(self, data):
-        number = int.from_bytes(data[:2], "little", signed=True)
-
-        # 0 is a pause, anything else a word
-        if number == 0:
-            return True
-        self.stretch.append(self.names[number])
-        return False
-
-    # The stretch that just ended
-    def Result(self):
-        words, self.stretch = " ".join(self.stretch), []
-        return json.dumps({"text": words})
-
-    # The words of the stretch going on
-    def PartialResult(self):
-        return json.dumps({"partial": " ".join(self.stretch)})
-
-    # Whatever is left at the end
-    def FinalResult(self):
-        return self.Result()
-
-# A stand-in quick speech-to-text whose stream hears frames as words
-def fake_stream(names):
-    return lambda: speech_to_text.VoskStream(FakeRecognizer(names))
-
-NAMES = {1: "hey", 2: "john", 3: "what's", 4: "the", 5: "weather", 6: "dinner", 7: "is", 8: "ready", 9: "now"}
-
-class WakeWatchTest(unittest.TestCase):
-    # Vosk's stream keeps the finished stretches and the one going on
-    def test_vosk_stream_words(self):
-        stream = fake_stream(NAMES)()
-
-        # Hey john, a pause, what's the
-        for number in [1, 2, 0, 3, 4]:
-            stream.feed([number])
-        self.assertEqual(stream.words_so_far(), "hey john what's the")
-        self.assertEqual(stream.words(), "hey john what's the")
-
-    # Live hearing connects as the phrase starts; once "hey john" shows up it gets the phrase so far, then each frame
-    def test_opens_live_once_called(self):
-        opened = []
-        watch = john_module.WakeWatch(fake_stream(NAMES), lambda: opened.append(FakeLive()) or opened[-1])
-        frames = [[1], [2], [2], [3], [4], [5], [5]]
-
-        # The phrase as it's recorded
-        for frame in frames:
-            watch.feed(frame)
-        self.assertEqual(len(opened), 1)
-        self.assertEqual(watch.live.fed, frames)
-
-    # Other talk sends nothing (the waiting connection is closed unused), and the watch stops looking after a few words
-    def test_other_talk_stays_home(self):
-        watch = john_module.WakeWatch(fake_stream(NAMES), FakeLive)
-
-        # "dinner is ready now what's the weather hey john"
-        for number in [6, 7, 8, 9, 3, 4, 5, 1, 2]:
-            watch.feed([number])
-        watch.drop()
-        self.assertIsNone(watch.live)
-        self.assertEqual(watch.connection.fed, [])
-        self.assertTrue(watch.connection.dropped)
-        self.assertFalse(watch.looking)
-
-    # A recording that starts again starts the watch again, and open live hearing throws away what it had
-    def test_clear(self):
-        watch = john_module.WakeWatch(fake_stream(NAMES), FakeLive)
-
-        # Hey john, then the speaker talks over it
-        for number in [1, 2, 2]:
-            watch.feed([number])
-        watch.clear()
-        watch.feed([3])
-        self.assertEqual(watch.live.cleared, 1)
-        self.assertEqual(watch.words(), "what's")

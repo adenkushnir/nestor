@@ -6,6 +6,7 @@ import os
 import queue
 import threading
 import time
+import numpy
 from nestor import chime
 from nestor import govee
 from nestor import radio_voice
@@ -26,6 +27,7 @@ HELD_PATH = os.path.join(DATA_DIR, "held_alerts.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "alert_history.json")
 HISTORY_KEPT = 200
 REPEAT_HOURS = 12  # An alert with the same key as one in the last 12 hours is a repeat and isn't spoken again
+SHORTEST_SOUND_SECONDS = 2.4  # The speaker drops shorter sounds (since Dec 2026), so they get silence after them
 log = logging.getLogger(__name__)
 
 # Read the recent alerts, oldest first: dicts with time, text, source, status ("spoken", "held", "dropped" or
@@ -82,6 +84,34 @@ def audio_seconds(file_name):
         spans = tts.speech_spans(file_name)
         return spans[-1][1] + 1.0 if spans else None
 
+# The speaker drops short sounds and WAVs (it reports an error at once and plays nothing), so those play as an mp3 copy,
+# with silence after a short one (made once, kept in the cache next to it); returns (file name, content type). An mp3
+# long enough already, or a sound that can't be copied, plays as it is.
+def playable_sound(file_name, content_type):
+    path = os.path.join(tts.CACHE_DIR, file_name)
+    padded_name = os.path.splitext(file_name)[0] + "-speaker.mp3"
+    padded_path = os.path.join(tts.CACHE_DIR, padded_name)
+
+    # A copy made since the sound last changed is used again
+    if os.path.exists(padded_path) and os.path.getmtime(padded_path) >= os.path.getmtime(path):
+        return padded_name, "audio/mpeg"
+
+    # Read the sound and write the copy; any trouble plays the sound as it is
+    try:
+        sound, rate = soundfile.read(path)
+        missing = int(SHORTEST_SOUND_SECONDS * rate) - len(sound)
+
+        # An mp3 long enough already
+        if missing <= 0 and content_type == "audio/mpeg":
+            return file_name, content_type
+        silence = numpy.zeros((max(missing, 0),) + sound.shape[1:])
+        soundfile.write(padded_path + ".part", numpy.concatenate([sound, silence]), rate, format="MP3")
+        os.replace(padded_path + ".part", padded_path)
+    except Exception as error:
+        log.warning("Couldn't make a longer copy of %s, so it may not be heard: %s", file_name, error)
+        return file_name, content_type
+    return padded_name, "audio/mpeg"
+
 # What a queued job's items add up to: ("spoken", None) when all played, ("failed", what went wrong) when any failed,
 # ("interrupted", None) when John cut in first; a job whose items never got an outcome failed
 def batch_result(outcomes, item_count):
@@ -132,20 +162,49 @@ class Announcer:
         self.words_playing = False  # True from the moment a message's sound starts until its batch ends
         self.words = {"id": 0, "spans": []}  # The last message that started: its number, and when in it words come
         self.listeners = []  # Called (with nothing) when words start or stop playing: the wall moves John's mouth
+        self.talk_lock = threading.Lock()
+        self.talking = False  # True while you're in a conversation with John
+        self.talk_held = []  # Messages that came in during the conversation, said once it ends
         threading.Thread(target=self.run, name="announcer", daemon=True).start()
         threading.Thread(target=self.release_held, name="quiet-hours", daemon=True).start()
 
     # Queue one message, or a list to play together, and return an event set once spoken (or failed);
     # with_chime=False leaves out the chime (John's answers come straight after his own sounds). Nestor speaks at the
     # speaker's own volume (every change makes the speaker's sound); volume (0.0 to 1.0) is only for special cases.
-    def say(self, texts, with_chime=True, volume=None):
+    # hold_for_talk is for messages John says on his own (alerts, Claude's news): they wait while you talk to him.
+    def say(self, texts, with_chime=True, volume=None, hold_for_talk=False):
         # A single message is a list of one
         if isinstance(texts, str):
             texts = [texts]
         texts = [text.strip()[:MAX_TEXT_LENGTH] for text in texts if text.strip()]
         done = Done()
-        self.jobs.put((texts, done, with_chime, volume))
+
+        # During a conversation his own news waits for it to end; everything else plays now
+        with self.talk_lock:
+            # Held, or queued
+            if hold_for_talk and self.talking:
+                self.talk_held.append((texts, done, with_chime, volume))
+                log.info("Holding until the conversation ends: %s", " ".join(texts))
+            else:
+                self.jobs.put((texts, done, with_chime, volume))
         return done
+
+    # You started talking to John: what he'd say on his own waits from now on
+    def start_talk(self):
+        # One change at a time
+        with self.talk_lock:
+            self.talking = True
+
+    # The conversation ended: what waited is said now, in the order it came in
+    def end_talk(self):
+        # One change at a time
+        with self.talk_lock:
+            self.talking = False
+
+            # Each held message joins the queue
+            for job in self.talk_held:
+                self.jobs.put(job)
+            self.talk_held = []
 
     # Queue a short sound (a WAV in the cache folder that lasts the given seconds, or one of John's short spoken clips
     # as an mp3) with no chime, and return an event set once it has played. Sounds don't count as speaking, so John
@@ -207,7 +266,7 @@ class Announcer:
                 log.info("Holding until quiet hours end: %s", text)
             else:
                 status = "spoken"
-                done = self.say(text)
+                done = self.say(text, hold_for_talk=True)
 
                 # The lights flash along (white, or amber for a leave-by and red for "leave now")
                 if govee.lights:
@@ -320,7 +379,8 @@ class Announcer:
             if self.chime_file and wants_chime:
                 # A failed chime is only noted
                 try:
-                    self.speaker.play_and_wait(self.media_url(self.chime_file), "audio/wav",
+                    chime_file, chime_type = playable_sound(self.chime_file, "audio/wav")
+                    self.speaker.play_and_wait(self.media_url(chime_file), chime_type,
                                                expected_seconds=chime.CHIME_SECONDS)
                 except RuntimeError as error:
                     log.warning("The chime didn't play (%s); going on with the words", error)
@@ -350,7 +410,8 @@ class Announcer:
     def play_item(self, item):
         # Sounds (short WAVs and John's spoken clips) are timed by their known length; messages are speech
         if "sound" in item:
-            return self.speaker.play_and_wait(self.media_url(item["sound"]), item.get("type", "audio/wav"),
+            file_name, content_type = playable_sound(item["sound"], item.get("type", "audio/wav"))
+            return self.speaker.play_and_wait(self.media_url(file_name), content_type,
                                               expected_seconds=item["seconds"])
         log.info("Speaking: %s", item["text"])
         spans = tts.speech_spans(item["speech"])

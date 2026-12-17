@@ -164,7 +164,7 @@ def create_app(announcer, settings):
         # Bad requests get their error back
         if error:
             return error
-        done = announcer.say(text)
+        done = announcer.say(text, hold_for_talk=True)
 
         # Optionally hold the reply until the message has been spoken
         if wants_wait(payload):
@@ -264,7 +264,7 @@ def create_app(announcer, settings):
         if not day:
             return jsonify(error="day must be today or tomorrow"), 400
         briefing = build_briefing(settings, day=day)
-        done = announcer.say(briefing["text"])
+        done = announcer.say(briefing["text"], hold_for_talk=True)
 
         # Optionally hold the reply until the briefing has been spoken
         if wants_wait(payload):
@@ -528,13 +528,13 @@ def create_app(announcer, settings):
             return jsonify(error=str(problem)), 400
         return jsonify(done)
 
-    # John says a line of his office's on the speaker, without the chime (nothing in the sleeping period); returns
-    # what he said ("" for nothing)
+    # John says a line of his office's on the speaker, without the chime (nothing in the sleeping period, and only
+    # once you've finished talking to him); returns what he said ("" for nothing)
     def john_says(line):
         # Nothing to say, or everyone's asleep
         if not line or announcer.quiet_hours.is_quiet():
             return ""
-        announcer.say(line, with_chime=False)
+        announcer.say(line, with_chime=False, hold_for_talk=True)
         return line
 
     # What a Claude Code session is doing, from its hook on the PC (or the office's test page): {"session": "...",
