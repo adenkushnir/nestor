@@ -602,6 +602,63 @@ class Wall:
         self.board, self.board_at, self.board_trip = board, now, trip
         return board
 
+    # The usual trip and its names: (from code, to code), {"from_name", "to_name"}
+    def usual_trip(self, now):
+        names = readable(datebook.read_state(now), self.settings.get("class_names")).get("trip") or {}
+        return (names.get("from") or self.settings.get("train_from", ""),
+                names.get("to") or self.settings.get("train_to", "")), names
+
+    # The Trains card: the usual line both ways, the next three trains each way with their times and how late
+    def both_ways(self, now):
+        # One page asking at a time, so the boards are fetched once
+        with self.lock:
+            trip, names = self.usual_trip(now)
+
+            # Without an account or a trip there's nothing to show
+            if not self.rail or not trip[0] or not trip[1]:
+                return {"ways": []}
+            board = self.current_board(trip, now)
+            at, back = self.other.get(trip[1], (None, []))
+
+            # The way back's board, asked for again every few minutes
+            if not at or now - at >= datetime.timedelta(minutes=TRAIN_MINUTES):
+                # A failed check keeps the last board
+                try:
+                    back = self.rail.departures(trip[1])
+                except Exception as error:
+                    log.warning("The Trains card's way back didn't update: %s", error)
+                self.other[trip[1]] = (now, back)
+        ways = []
+
+        # Each way: there and back
+        for found, to_code, to_name in ((board, trip[1], names.get("to_name") or trip[1]),
+                                        (back, trip[0], names.get("from_name") or trip[0])):
+            rows = [row for row in train_rows(found, to_code, None, now) if row["state"] != "gone"]
+            ways.append({"to": to_name, "rows": [{"time": row["time"], "late": row["state"] in ("late", "cancelled"),
+                                                  "status": row["status"]} for row in rows]})
+        return {"ways": ways}
+
+    # The Trip card: a Datebook plan (by words of its title, else the next one coming) with its trip's steps, as the
+    # trip screen has them; None when there's no plan
+    def trip_card(self, words, now):
+        snapshot = readable(datebook.read_state(now), self.settings.get("class_names"))
+        coming = [event for event in snapshot.get("events") or [] if not event.get("all_day") and read_moment(
+            event.get("start")) and read_moment(event["start"]) > now]
+        wanted = [word for word in str(words or "").lower().split() if word]
+        matched = [event for event in coming if all(word in str(event.get("title") or "").lower() for word in wanted)]
+
+        # Nothing coming (or nothing by that name)
+        if not matched:
+            return None
+        event = min(matched, key=lambda item: item["start"])
+
+        # One page asking at a time
+        with self.lock:
+            board = self.current_board(self.usual_trip(now)[0], now)
+        found = trip_screen(event, board, now)
+        return dict(found, title=event.get("title") or "", leave_by=event.get("leave_by") or "",
+                    start=event.get("start") or "") if found else None
+
     # Everything the wall screen shows right now, as JSON-ready data
     def state(self, now=None):
         now = now or datetime.datetime.now()

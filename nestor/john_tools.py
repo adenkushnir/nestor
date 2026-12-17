@@ -8,6 +8,7 @@ import anthropic
 from nestor import repair
 from nestor import datebook
 from nestor import campus_buses
+from nestor import card_types
 from nestor import govee
 from nestor import john_rules
 from nestor import journeys
@@ -30,8 +31,7 @@ from nestor.spoken import spoken_moment
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
 SPEAK_WAIT_SECONDS = 45  # The speak tool waits this long to report whether it was really said (the connector waits 60)
 TEXT = {"type": "string"}
-CARD_ACTIONS = ("make", "edit", "show", "close", "keep_up", "favourite", "unfavourite", "rename", "delete",
-                "schedule", "unschedule", "list", "read", "cant_make")
+CARD_ACTIONS = ("show", "close", "save_pick", "rename_pick", "delete_pick", "list", "read")
 WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "train_stops", "scroll", "off", "wake",
                 "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
 WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
@@ -116,11 +116,13 @@ def tool_definitions():
         tool("recent_alerts", "The latest alerts Nestor announced or held (Datebook, reminders, GitHub...), newest "
              "first.",
              {"count": {"type": "integer", "description": "How many, 1 to 10"}}),
-        tool("set_timer", "Start a timer that rings on the speaker when it's done.",
+        tool("set_timer", "Start a timer that rings on the speaker when it's done (it shows on the wall's Timer "
+             "card). With no length said, use the cards tool (show, type timer) instead: it asks.",
              {"minutes": {"type": "number", "description": "How long, e.g. 10 or 0.5"},
               "label": {"type": "string", "description": "What it's for, e.g. 'pasta'; empty if not said"}}),
-        tool("set_alarm", "Set an alarm that rings on the speaker until stopped. One-off (the next time that time "
-             "comes round, or on a date) or repeating on days.",
+        tool("set_alarm", "Set an alarm that rings on the speaker until stopped (it shows on the wall's Alarm card). "
+             "One-off (the next time that time comes round, or on a date) or repeating on days. With no time said, "
+             "use the cards tool (show, type alarm) instead: it asks.",
              {"time": {"type": "string", "description": "24-hour time, like 07:00"},
               "date": {"type": "string", "description": "A date like 2026-11-20 for a one-off on that day; empty "
                        "for the next time that time comes round, or for a repeating alarm"},
@@ -257,14 +259,23 @@ def tool_definitions():
               "target": {"type": "string", "description": "What it acts on (see the actions); empty if none"},
               "minutes": {"type": "integer", "description": "For off, dim and keep_on; 0 for the usual"}},
              strict=False),  # not strict: its long list of actions would make Claude's tool grammar too big
-        tool("cards", "Cards on the wall, built only from the wall's generic pieces. make (spec: the card as JSON; "
-             "value \"new\" for a second with the same name) or edit (name + spec) a card; show, close, keep_up, "
-             "favourite, unfavourite, rename (value: new name), delete; schedule (value: JSON {\"at\": \"07:00\", "
-             "\"days\": \"weekdays\"} or {\"plan\": \"flight\", \"before_minutes\": 180}), unschedule; list "
-             "(every card, and ideas); read (a card's latest values, to answer about it without looking up "
-             "again); cant_make (value: what's missing; keeps the idea). Spec: {\"name\", \"kind\": clock|"
-             "live|countdown|timer|fact|plan|weather|list|other, \"size\", \"slot\", \"pieces\": [...], "
-             "\"source\": {...}, \"every_minutes\", \"status\", \"alert\", \"show_when\", \"when_empty\"}. "
+        tool("cards", "John's cards on the wall: 13 fixed types, each one card with a plain name. show fills a "
+             "card (type, plus answers with whatever OWNER already said, in their words): Nestor works out what's "
+             "still missing and answers {ask: a question, choices} (say the ask line word for word and nothing "
+             "else; the wall shows the question with tap buttons) or {made, said} (say the said line). Never ask "
+             "the card's questions yourself and never name a card: just call show again with the new answer. "
+             "Types and answers: timer (length like \"10 minutes\", label if said; a second timer joins the Timer "
+             "card), study (focus, break, start, end), alarm (time, label, days), buses (stop, route: a route's "
+             "letters or any), trains (none: the usual line both ways), trip (plan: words of a Datebook plan, or "
+             "none for the next), weather (place, or none for home), clock (city), countdown (what, date if said), "
+             "scores (team, league only if said), list (list: assignments, bills, packages, trips or todos), "
+             "package (none: the next delivery), custom (what: anything else; then make it with spec). A quick "
+             "pick fills one by its name: answers {pick: its name}. close closes a type's card (a Timer, Alarm or "
+             "Study timer only hides; the timers go on). save_pick saves the type's card as a quick pick (name if "
+             "OWNER gave one); rename_pick (name, value: new name) and delete_pick (name). list says what's up, "
+             "with each card's latest data, and the quick picks; read is the same for one type. Custom spec (the "
+             "card as JSON; its name is always Custom): {\"size\", \"slot\", \"pieces\": [...], \"source\": "
+             "{...}, \"every_minutes\", \"status\", \"alert\", \"when_empty\"}. "
              "Sizes: small (the Next Trains card's size, about 4 lines), medium (about 8 lines), wide (2 lines, "
              "over the Next card), side (a tall panel over the right side; the default), sheet (the whole "
              "screen). Slots: small goes in trains (on top of Next Trains; the default), top_left (under the "
@@ -295,12 +306,16 @@ def tool_definitions():
              "\"scores\", \"league\": \"ncaab\", \"team\": \"Rutgers\"}, \"status\": \"{status}\", \"alert\": "
              "\"live\", \"show_when\": \"live\", \"pieces\": [{\"type\": \"rows\", \"from\": \"teams\"}], "
              "\"when_empty\": [{\"type\": \"line\", \"text\": \"Next: {next}\"}, {\"type\": \"line\", \"text\": "
-             "\"{last}\"}]}. Every card is kept and named. Say one short line when it's up.",
+             "\"{last}\"}]}. "
+             "Say one short line when it's up.",
              {"action": {"type": "string", "enum": list(CARD_ACTIONS)},
-              "name": {"type": "string", "description": "The card's name (empty for make and list)"},
-              "spec": {"type": "string", "description": "For make and edit: the card as JSON; empty otherwise"},
-              "value": {"type": "string", "description": "For rename, schedule, cant_make, or \"new\" with make; "
-                                                         "empty otherwise"}},
+              "type": {"type": "string", "enum": list(card_types.TYPES), "description": "The card type"},
+              "answers": {"type": "object", "description": "What OWNER said for the card, by the names above "
+                          "(\"stop\": \"the yard\"); {} when nothing", "additionalProperties": {"type": "string"}},
+              "spec": {"type": "string", "description": "For custom: the card as JSON; empty otherwise"},
+              "name": {"type": "string", "description": "A quick pick's name for rename_pick and delete_pick, or a "
+                       "new pick's name for save_pick; empty otherwise"},
+              "value": {"type": "string", "description": "The new name for rename_pick; empty otherwise"}},
              strict=False),  # not strict, like wall_control: Nestor checks its inputs itself
         tool("plan_journey", "Plan how the user would get somewhere, step by step (walks, each train or bus with its "
              "stops and times, transfers, or a drive), and show it on the wall. Use it for 'show me the journey to X', "
@@ -360,7 +375,8 @@ def connector_tool_definitions():
              "internet; with window.addEventListener('message', ...) it gets event.data.values (the card's latest), "
              "event.data.history (the last 7 days: [[time, {field: value}], ...], up to 100 points; "
              "\"history_fields\": [...] on the piece keeps only those) and event.data.size (px), and a new message "
-             "each time the values change while the code keeps running. Same name updates that card.",
+             "each time the values change while the code keeps running. It's the wall's Custom card: always named Custom, "
+             "it replaces the last one.",
              {"spec": {"type": "string", "description": "The card as JSON (see the cards tool)"}}),
         tool("john_rules", "Aden's rules for John (how he talks and answers, on top of his built-in style): every "
              "rule with its number, category, words, when it applies and whether it's on, plus artifact_html, an "
@@ -453,6 +469,11 @@ class JohnTools:
         # Say what's on the wall, so "close that" or "scroll down" make sense
         if wall_line:
             line += f" {wall_line}"
+        asked = card_types.describe_asking()
+
+        # Say what a card is asking, so the answer goes to it
+        if asked:
+            line += f" {asked}"
 
         # Memories only need saying once per conversation
         if first_turn:
@@ -518,9 +539,12 @@ class JohnTools:
             count = max(1, min(10, arguments["count"]))
             return json.dumps(list(reversed(read_history()))[:count])
         elif name == "set_timer":
-            return json.dumps({"set": timers.add_timer(arguments["minutes"] * 60, arguments["label"])})
+            added = timers.add_timer(arguments["minutes"] * 60, arguments["label"])
+            card_types.open_live(card_types.read_state(), "timer", datetime.datetime.now())
+            return json.dumps({"set": added})
         elif name == "set_alarm":
             alarm = timers.add_alarm(arguments["time"], arguments["label"], arguments["date"], arguments["days"])
+            card_types.open_live(card_types.read_state(), "alarm", datetime.datetime.now())
             return json.dumps({"set": alarm, "next_rings": timers.next_ring(alarm, datetime.datetime.now()).isoformat(
                 timespec="minutes")})
         elif name == "list_timers":
@@ -563,12 +587,12 @@ class JohnTools:
             return json.dumps({"artifact_html": wall_cards.preview_html(json.loads(arguments["specs"])),
                                "show": "as an artifact in this chat only; never publish it"})
         elif name == "desktop_card":
-            made = wall_cards.make_card(arguments["spec"], made_by="desktop", allow_custom=True)
-            self.start_timers(made)
-            return json.dumps({"made": made["name"], "shown": wall_cards.show_card(made["id"])["name"]})
+            return json.dumps(card_types.make_custom(arguments["spec"], datetime.datetime.now(), allow_custom=True,
+                                                     made_by="desktop"))
         elif name == "cards":
-            return json.dumps(self.cards(arguments["action"], arguments.get("name") or "", arguments.get("spec") or "",
-                                         arguments.get("value") or ""))
+            return json.dumps(self.cards(arguments["action"], arguments.get("type") or "", arguments.get("answers") or {},
+                                         arguments.get("spec") or "", arguments.get("name") or "",
+                                         arguments.get("value") or ""), default=str)
         elif name == "wall_control":
             return json.dumps(self.wall(arguments["action"], str(arguments.get("target") or "").strip().lower(),
                                         int(arguments.get("minutes") or 0)))
@@ -832,47 +856,29 @@ class JohnTools:
         self.announcer.speaker.set_volume(level)
         return json.dumps({"percent": round(level * 100)})
 
-    # John's cards (see the cards tool): make, change, show, close, keep up, favourite, rename, delete, schedule, list,
-    # read one's values, or keep an idea he couldn't make; returns what happened
-    def cards(self, action, name, spec, value):
+    # John's cards (see the cards tool): fill a type's card (Nestor asks for what's missing), close one, save, rename or
+    # delete a quick pick, or say what's up; returns what happened
+    def cards(self, action, kind, answers, spec, name, value):
         now = datetime.datetime.now()
+        answers = {key: str(answer) for key, answer in (answers or {}).items()}
 
         # Each action by name
-        if action in ("make", "edit"):
-            described = json.loads(spec)
-
-            # Changing a card keeps its name, so the old one is updated
-            if action == "edit" and name:
-                described["name"] = name
-            made = wall_cards.make_card(described, new=value.strip().lower() == "new", now=now)
-            self.start_timers(made)
-            return {"made": made["name"], "shown": wall_cards.show_card(made["id"], now=now)["name"]}
+        if action == "show" and answers.get("pick"):
+            return card_types.use_pick(answers["pick"], now=now, by="voice")
+        elif action == "show" and kind == "custom" and spec:
+            return card_types.make_custom(spec, now)
         elif action == "show":
-            found = wall_cards.find_card(wall_cards.read_store(), name)
-            self.start_timers(found or {})
-            return {"shown": wall_cards.show_card(name, now=now)["name"]}
-        elif action in ("close", "keep_up"):
-            wall_live.send("card_" + action, name=name)
-            return {"done": f"{action.replace('_', ' ')} {name}"}
-        elif action in ("favourite", "unfavourite", "rename", "delete", "schedule", "unschedule"):
-            card = wall_cards.change_card(name, action, value, now)
-            return {"done": action, "card": card["name"], "schedules": card.get("schedules", [])}
-        elif action == "list":
-            store = wall_cards.read_store()
-            return {"cards": [{"name": card["name"], "kind": card["kind"], "favourite": card.get("favourite"),
-                               "scheduled": card.get("schedules")} for card in store["cards"]],
-                    "ideas": store["ideas"][-10:]}
-        elif action == "read":
-            card = wall_cards.find_card(wall_cards.read_store(), name)
-
-            # Only cards that exist
-            if not card:
-                raise ValueError(f"there's no card called {name}")
-            return {"card": card["name"], "values": card.get("values"), "as_of": card.get("refreshed"),
-                    "couldnt_update": card.get("error")}
-        elif action == "cant_make":
-            wall_cards.add_idea(name, value, now)
-            return {"saved_idea": True}
+            return card_types.request(kind, answers, by="voice", now=now)
+        elif action == "close":
+            return card_types.close(kind, now)
+        elif action == "save_pick":
+            return {"saved": card_types.save_pick(kind, name, now)["name"]}
+        elif action in ("rename_pick", "delete_pick"):
+            return card_types.change_pick(name, action.split("_")[0], value)
+        elif action in ("list", "read"):
+            up = [card for card in card_types.describe_up(now) if action == "list" or card["type"] == kind]
+            return {"up": up, "quick_picks": {card_types.TYPES[key]["name"]: [pick["name"] for pick in picks]
+                                              for key, picks in card_types.read_state()["picks"].items()}}
         raise ValueError(f"can't {action} a card")
 
     # Start the Nestor timer behind each timer piece of a card (a timer card is a real timer that rings)

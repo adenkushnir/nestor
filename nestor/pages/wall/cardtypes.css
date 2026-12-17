@@ -1,0 +1,129 @@
+/* John's 13 card types, the asking screen and the card section, drawn as in the mockups: the kit's glass at its real
+   sizes, a plain name pill on top, faint dashed slots where answers go, and nothing that moves by itself. */
+.tcard { display: block; padding: 9px 12px; font-size: 15px; line-height: 1.3; font-variant-numeric: tabular-nums;
+  overflow: hidden; }
+.tcard.compact { border-top: 1px solid var(--edge); }
+.tside { right: 10px; top: 10px; bottom: 10px; width: 330px; padding: 14px 18px; display: flex;
+  flex-direction: column; }
+.tsheet { inset: 0; padding: 14px 18px; }
+.tholder { position: relative; }
+.tholder > .cardbox { inset: 0; }
+.tholder > div > .cardbox { inset: 0; }
+.tname { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase;
+  color: var(--label); background: rgba(10, 30, 52, 0.55); border-radius: 99px; padding: 2px 9px; align-self: flex-start;
+  position: relative; z-index: 1; }
+.tside, .tsheet { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 42%),
+  rgb(22, 52, 82); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.tside .tname, .tsheet .tname { font-size: 13px; color: var(--k); }
+.tabs { position: absolute; }
+.tmut { color: var(--muted); }
+.tk { color: var(--k); }
+.twarn { color: var(--warn); }
+.tlive { color: #ff8a98; }
+.tbig { font-weight: 300; line-height: 1; white-space: nowrap; }
+.tline { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tclip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tflex { display: flex; align-items: center; }
+.tsp { justify-content: space-between; }
+.te { display: inline-block; border: 1.5px dashed rgba(214, 232, 255, 0.45); border-radius: 7px;
+  color: rgba(214, 232, 255, 0.6); background: rgba(255, 255, 255, 0.04); padding: 0 8px; text-align: center; }
+/* Timer: a green level that drains as the time runs out */
+.tlevel { left: 0; bottom: 0; width: 100%; background: rgba(139, 220, 92, 0.26); }
+/* Alarm: a dashed sun that lights up once it's set */
+.tsun { right: -34px; bottom: -52px; width: 150px; height: 150px; border-radius: 50%;
+  border: 1.5px dashed rgba(214, 232, 255, 0.35); }
+.tsun.on { border: 1.5px solid transparent;
+  background: radial-gradient(circle, #ffd89a 0, #ffbe6a 45%, rgba(255, 190, 106, 0.15) 72%); }
+/* Buses: the route's bullet, and the line with your stop at its end and the buses on it */
+.tbullet { display: inline-grid; place-items: center; min-width: 52px; height: 36px; padding: 0 6px; border-radius: 8px;
+  color: #fff; font-weight: 800; font-size: 21px; flex: none; }
+.tbullet.small { min-width: 40px; height: 26px; font-size: 15px; border-radius: 6px; }
+.tstop { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ttrack { position: relative; height: 36px; margin: 8px 4px 2px; }
+.tline1 { left: 0; right: 0; top: 16px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
+.ttrack.on .tline1 { background: #e8364f; }
+.tstopdot { right: 0; top: 9px; width: 19px; height: 19px; border-radius: 50%; background: #16344f;
+  border: 4px solid rgba(214, 232, 255, 0.45); }
+.ttrack.on .tstopdot { border-color: #fff; }
+.tbus { top: 8px; width: 34px; height: 20px; border-radius: 5px; background: #fff; border-bottom: 5px solid #9fb4cc; }
+.tstreet { left: 8px; top: 34px; }
+.tstreettile { display: flex; align-items: baseline; gap: 5px; flex: 1; min-width: 0; padding: 6px 7px;
+  border-radius: 8px; background: rgba(255, 255, 255, 0.08); overflow: hidden; white-space: nowrap; }
+.tstreettile .tbullet { align-self: center; }
+.tstreettile b { font-size: 21px; font-weight: 400; }
+.tstreettile span { font-size: 14px; }
+/* Trains: one row each way */
+.ttrainrow { border-top: 1px solid var(--edge); padding: 7px 0 5px; }
+/* Trip: the steps along a line */
+.tstep { position: relative; padding-top: 15px; min-width: 0; font-size: 15px; }
+.tstep.grow { flex: 1; }
+.tstep.last { flex: none; max-width: 28%; }
+.tstep > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; }
+.tdot { position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; background: #5ad6a8; }
+.tdot.end { background: #fff; }
+.tdot.blank { background: none; border: 1.5px dashed rgba(214, 232, 255, 0.5); }
+.tjoin { position: absolute; left: 16px; right: 4px; top: 5px; height: 2px; background: #5ad6a8; }
+.tjoin.thick { height: 4px; top: 4px; }
+.tjoin.blank { background: rgba(255, 255, 255, 0.2); }
+/* Countdown: a calendar leaf */
+.tleaf { left: 13px; top: 38px; width: 104px; height: 84px; border-radius: 9px; overflow: hidden;
+  border: 1.5px dashed rgba(214, 232, 255, 0.45); }
+.tleaf i { left: 0; top: 0; width: 100%; height: 15px; background: rgba(255, 255, 255, 0.08); }
+.tleaf b { left: 0; right: 0; top: 20px; text-align: center; font-size: 52px; line-height: 1.1;
+  color: rgba(214, 232, 255, 0.6); }
+.tleaf.on { background: #f7f3ec; border: 0; }
+.tleaf.on i { background: #ff7a4d; }
+.tleaf.on b { color: #1c2a3a; }
+/* Scores: a bar per team, yours in bold */
+.tteam { height: 43px; border-radius: 8px; padding: 0 10px; margin-bottom: 4px; background: rgba(255, 255, 255, 0.04); }
+.tteam.on { background: linear-gradient(90deg, #5f7c9c 0 8px, rgba(255, 255, 255, 0.05) 8px); }
+.tteam.on.ours { background: linear-gradient(90deg, var(--k) 0 8px, rgba(255, 255, 255, 0.12) 8px); font-weight: 700; }
+.tteam span:last-child { font-weight: 300; }
+.tteam.ours span:last-child { font-weight: 600; }
+/* List: a tick box per thing; a tap crosses it off */
+.tlistrow { display: flex; align-items: center; height: 44px; border-top: 1px solid var(--edge); gap: 12px;
+  font-size: 19px; flex: none; }
+.tlistrow span:nth-child(2) { flex: 1; }
+.tlistrow i { width: 26px; height: 26px; flex: none; border-radius: 7px; border: 2px dashed rgba(214, 232, 255, 0.4);
+  display: grid; place-items: center; font-style: normal; color: #16344f; }
+.tlistrow.on i { border: 2px solid #ffe08a; }
+.tlistrow.crossed i { background: #ffe08a; }
+.tlistrow.crossed span:nth-child(2) { text-decoration: line-through; color: var(--muted); }
+.tlistleft { border-top: 1px solid var(--edge); padding-top: 6px; font-size: 17px; }
+/* Opened from its slot: the card's own rows, then Close and ★ Save */
+.topenrow { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--edge);
+  font-size: 18px; }
+.tbtns { margin-top: auto; padding-top: 8px; }
+.tbtns .ghost, .tstopbtn { height: 44px; padding: 0 18px; font-size: 17px; }
+.tsave { color: #cfeaff; }
+/* The asking screen: the blank card in the middle, John's question, the buttons and Cancel */
+.asking { position: absolute; inset: 0; z-index: 22; display: none; flex-direction: column; align-items: center;
+  background: linear-gradient(180deg, #0d2c4b, #0a2038); padding-top: 20px; }
+.asking.on { display: flex; }
+.taskcard { flex: none; }
+.taskq { margin-top: 18px; font-size: 27px; font-weight: 600; text-align: center; padding: 0 20px; }
+.taskrow { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; padding: 0 20px;
+  max-height: 44px; overflow: hidden; }
+.taskrow:empty { display: none; }
+.taskcancel { margin-top: auto; padding-bottom: 12px; }
+.tbtn { height: 44px; border-radius: 99px; padding: 0 18px; font-family: inherit; font-size: 18px; font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(16, 44, 72, 0.85); color: #cfeaff; white-space: nowrap;
+  cursor: none; }
+.tbtn.star { background: linear-gradient(180deg, #52c0f6, #178de0); color: #fff; }
+.tbtn.plain { border-color: transparent; background: none; }
+/* The card section: a tile per type */
+.ttiles { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(3, 1fr); gap: 10px;
+  height: 100%; }
+.ttile { position: relative; border: 1px solid var(--edge); border-top: 4px solid var(--k); border-radius: 12px;
+  background: rgb(22, 52, 82); padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between;
+  font-size: 17px; font-weight: 600; touch-action: none; }
+.ttile svg { width: 34px; height: 34px; fill: none; stroke: var(--k); stroke-width: 1.8; stroke-linecap: round;
+  stroke-linejoin: round; }
+.ttile.holding { box-shadow: 0 0 0 3px rgba(82, 192, 246, 0.9); transform: scale(0.97); transition: transform 0.15s; }
+.tpicks { display: flex; flex-direction: column; gap: 8px; font-size: 18px; }
+.tpicks .ghost { height: 44px; padding: 0 18px; font-size: 16px; align-self: flex-start; }
+.tpickrow { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--edge);
+  padding-top: 6px; }
+/* On the asking screen the blank card is the mockup's solid card, not glass over the wall */
+.taskcard .tcard { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 42%),
+  rgb(22, 52, 82); backdrop-filter: none; -webkit-backdrop-filter: none; border: 1px solid var(--edge); }

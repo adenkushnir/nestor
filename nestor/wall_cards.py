@@ -560,9 +560,10 @@ def summary(card):
             return filled(piece.get("text") or piece.get("label") or piece["type"].replace("_", " "), values)
     return ""
 
-# Every card ready for the wall, favourites first, then the most recently opened
+# Every card ready for the wall (not the old ones moved to the card types), favourites first, then the most
+# recently opened
 def wall_cards(now=None):
-    cards = read_store()["cards"]
+    cards = [card for card in read_store()["cards"] if not card.get("moved")]  # moved ones wait to be deleted
     favourites = [card for card in cards if card.get("favourite")]
     others = sorted([card for card in cards if not card.get("favourite")], key=lambda card: card.get("opened", ""),
                     reverse=True)
@@ -1200,7 +1201,8 @@ def clear_unused(now=None):
     # One change to the store at a time
     with lock:
         store = read_store()
-        kept = [card for card in store["cards"] if card.get("favourite") or card.get("opened", "") >= oldest]
+        kept = [card for card in store["cards"] if card.get("favourite") or card.get("moved") or card.get(
+            "opened", "") >= oldest]  # moved ones wait for Aden to say they can go
         gone = len(store["cards"]) - len(kept)
 
         # Only a change is written
@@ -1214,8 +1216,12 @@ def clear_unused(now=None):
 def due_cards(now):
     due = []
 
-    # Each card's schedules
+    # Each card's schedules (not the old ones moved to the card types)
     for card in read_store()["cards"]:
+        # Moved cards never pop up
+        if card.get("moved"):
+            continue
+
         # Each schedule it has
         for schedule in card.get("schedules") or []:
             # A time of day on its days, or a plan coming up
@@ -1311,8 +1317,10 @@ class CardScheduler:
             due = not last or now - datetime.datetime.fromisoformat(last) >= datetime.timedelta(
                 minutes=card.get("every") or 0)
 
-            # Only cards on the wall or watching a field, with a source, when due; web ones at most 3 at once
-            if (card["id"] not in up and not card.get("show_when")) or not card.get("every") or not due:
+            # Only cards on the wall or watching a field, with a source, when due (never moved ones); web ones at
+            # most 3 at once
+            if card.get("moved") or (card["id"] not in up and not card.get("show_when")) or not card.get("every") or \
+                    not due:
                 continue
             elif card["source"].get("type") == "web":
                 live_web += 1

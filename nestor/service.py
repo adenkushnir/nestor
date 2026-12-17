@@ -16,6 +16,7 @@ from nestor.govee import GoveeLights
 from nestor.heat_watch import HeatWatcher
 from nestor.reminders import ReminderScheduler
 from nestor.timers import TimerScheduler
+from nestor.card_types import CardTypesScheduler
 from nestor.wall_cards import CardScheduler
 from nestor.server import create_app
 from nestor.speaker import Speaker
@@ -81,7 +82,8 @@ class Service:
             repair.parts.update(reminders=ReminderScheduler(self.announcer, settings),
                                 events=EventAlerts(self.announcer, settings),
                                 timers=TimerScheduler(self.announcer, settings),
-                                cards=CardScheduler(self.announcer, settings), study=StudyScheduler())
+                                cards=CardScheduler(self.announcer, settings), study=StudyScheduler(),
+                                card_types=CardTypesScheduler(self.announcer, settings))
 
         # The phone hears when the saved moods or the lights change, so Datebook's Moods list and widget keep up
         if datebook.ping not in govee.listeners:

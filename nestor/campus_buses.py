@@ -7,6 +7,7 @@ import io
 import logging
 import math
 import os
+import struct
 import threading
 import time
 import urllib.request
@@ -15,6 +16,7 @@ from nestor import health
 from nestor.config import DATA_DIR
 TIMETABLE_URL = "https://rutgers.tripshot.com/v1/gtfs.zip"
 LIVE_URL = "https://rutgers.tripshot.com/v1/gtfs/realtime/tripUpdate"
+POSITIONS_URL = "https://rutgers.tripshot.com/v1/gtfs/realtime/vehiclePosition"  # where each bus is now
 FOLDER = os.path.join(DATA_DIR, "rutgers-buses")
 KEPT_FILES = ("stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "calendar.txt", "calendar_dates.txt",
               "frequencies.txt")
@@ -30,6 +32,7 @@ SCHEDULED = "Scheduled"
 log = logging.getLogger(__name__)
 table = None  # the timetable, read once
 live = (0, {})  # when the live times were fetched, and them
+positions = (0, {})  # when the buses' positions were fetched, and them
 
 # Download a URL's bytes, or None on any failure
 def download(url):
@@ -369,8 +372,9 @@ def varint(data, position):
         if byte < 0x80:
             return result, position
 
-# A protobuf message's fields as (field number, value): numbers for varints, bytes for nested messages and text
-def proto_fields(data):
+# A protobuf message's fields as (field number, value): numbers for varints, bytes for nested messages and text,
+# and fixed-width numbers too when fixed is set
+def proto_fields(data, fixed=False):
     fields, position = [], 0
 
     # Each field in turn, by its wire type
@@ -378,7 +382,7 @@ def proto_fields(data):
         key, position = varint(data, position)
         number, kind = key >> 3, key & 7
 
-        # Numbers, nested bytes, or fixed widths skipped
+        # Numbers, nested bytes, or fixed widths (kept as numbers only when asked for, like a bus's position)
         if kind == 0:
             value, position = varint(data, position)
             fields.append((number, value))
@@ -386,6 +390,10 @@ def proto_fields(data):
             length, position = varint(data, position)
             fields.append((number, data[position:position + length]))
             position += length
+        elif kind in (1, 5) and fixed:
+            fields.append((number, struct.unpack("<d" if kind == 1 else "<f",
+                                                 data[position:position + (8 if kind == 1 else 4)])[0]))
+            position += 8 if kind == 1 else 4
         elif kind in (1, 5):
             position += 8 if kind == 1 else 4
         else:
@@ -393,8 +401,8 @@ def proto_fields(data):
     return fields
 
 # The values of one field number
-def field(data, number):
-    return [value for key, value in proto_fields(data) if key == number]
+def field(data, number, fixed=False):
+    return [value for key, value in proto_fields(data, fixed) if key == number]
 
 # Read a GTFS-realtime trip updates feed into predicted times (naive local datetimes) at each stop of each run: trip
 # id → stop id → times; departures where given, else arrivals
@@ -548,7 +556,92 @@ def next_buses(from_words, route_words="", to_words="", now=None, count=3):
                     if expected >= now - datetime.timedelta(minutes=1):
                         leaving.append({"route": route.get("short", ""), "toward": trip["headsign"],
                                         "scheduled": scheduled, "expected": expected, "arrives": arrives,
-                                        "live": at is not None,
+                                        "live": at is not None, "trip": trip["id"], "stop_index": i,
+                                        "color": route.get("color", ""),
                                         "minutes_late": minutes_late(at, scheduled) if at else 0})
     leaving.sort(key=lambda bus: bus["expected"])
     return {"stop": stop["name"], "to": end["name"] if end else "", "buses": leaving[:count]}
+
+# Read a GTFS-realtime vehicle positions feed: trip id → {"stop": the stop it's at or heading to, "lat", "lon"}
+def parse_positions(feed):
+    found = {}
+
+    # Each entity with a vehicle
+    for entity in field(feed, 2):
+        vehicle = (field(entity, 4) or [None])[0]
+        trip = field((field(vehicle, 1) or [b""])[0], 1) if vehicle else []
+
+        # Only buses that say which run they're on
+        if not trip:
+            continue
+        spot = field((field(vehicle, 2) or [b""])[0], 1, fixed=True), field((field(vehicle, 2) or [b""])[0], 2,
+                                                                              fixed=True)
+        stop = field(vehicle, 7)
+        found[trip[0].decode()] = {"stop": stop[0].decode() if stop else "", "lat": spot[0][0] if spot[0] else None,
+                                   "lon": spot[1][0] if spot[1] else None}
+    return found
+
+# Where each bus is now (trip id → stop and spot), fetched when the last ones are over 30 seconds old; empty when the
+# feed can't be read
+def bus_positions():
+    global positions
+
+    # Use the last ones while they're fresh
+    if time.time() - positions[0] < LIVE_SECONDS:
+        return positions[1]
+    data = download(POSITIONS_URL)
+
+    # An unreadable feed means no positions (the cards hide their buses and keep the minutes)
+    try:
+        positions = (time.time(), parse_positions(data) if data else {})
+    except (IndexError, ValueError, OverflowError, struct.error) as error:
+        log.warning("Campus bus positions unreadable: %s", error)
+        positions = (time.time(), {})
+    return positions[1]
+
+# How many stops a bus still has before the stop it's wanted at (0 when it's there), from where it is now; None when
+# its position isn't known or it isn't on its way there
+def stops_away(bus, found=None):
+    buses = read_timetable()
+    where = (found if found is not None else bus_positions()).get(bus.get("trip", ""))
+    trip = next((run for run in (buses or {}).get("trips") or [] if run["id"] == bus.get("trip")), None)
+
+    # Only a bus with a known spot on a run that's known
+    if not where or not where["stop"] or not trip or where["stop"] not in trip["stops"][:bus["stop_index"] + 1]:
+        return None
+    return bus["stop_index"] - trip["stops"].index(where["stop"])
+
+# The routes that call at a stop (by what was said), by their short names in order; empty when there's no such stop
+def routes_at(stop_words):
+    buses = timetable()
+    stop = find_stop(buses, stop_words) if buses else None
+
+    # Nothing without a timetable and the stop
+    if not stop:
+        return []
+    found = {(buses["routes"].get(trip["route"]) or {}).get("short", "") for trip in buses["trips"]
+             if stop["id"] in trip["stops"]}
+    return sorted(name for name in found if name)
+
+# The stop's full name for what was said ("the yard" → "The Yard (Scott Hall)"); "" when there's none
+def stop_name(stop_words):
+    buses = timetable()
+    stop = find_stop(buses, stop_words) if buses else None
+    return stop["name"] if stop else ""
+
+# The stops nearest a spot (latitude, longitude), closest first, by name (each name once)
+def nearest_stops(spot, count=4):
+    buses = timetable()
+    names = []
+
+    # Each stop, closest first
+    for stop in sorted((buses or {}).get("stops", {}).values(), key=lambda stop: meters(spot, (stop["lat"],
+                                                                                                stop["lon"]))):
+        # Each name once
+        if stop["name"] not in names:
+            names.append(stop["name"])
+
+        # Enough found
+        if len(names) >= count:
+            break
+    return names

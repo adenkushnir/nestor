@@ -13,7 +13,7 @@ let live = {john: "idle", ringing: null, sleeping: false, alarm: null, timers: [
 let wokeUntil = 0;
 let toastUntil = 0;
 const BIG_SECONDS = 30;  // A bigger screen closes by itself after this long
-const BIG_TITLES = {cards: "Your cards", days: "Your week", weather: "Weather · next 12 hours",
+const BIG_TITLES = {cards: "Cards", days: "Your week", weather: "Weather · next 12 hours",
   fencing: "Men's foil this week",
   trip: "Your trip", lists: "Lists", trains: "Trains", playing: "Now playing", journey: "Planned by John"};
 const BIG_VIEWS = {week: "days", weather: "weather", fencing: "fencing", trip: "trip", lists: "lists",
@@ -127,12 +127,14 @@ function keepCard(name) {
 
 // Fresh values for the cards that are up, from the latest wall state
 function syncCards() {
-  // Each card up gets its latest data (a deleted one closes)
+  // Each card up gets its latest data (a deleted one closes; type cards keep up from the live feed)
   for (const item of cardStack.slice()) {
     const fresh = (data.cards || []).find((card) => card.id === item.card.id);
 
-    // Gone from Nestor, or updated
-    if (!fresh) {
+    // A type card, gone from Nestor, or updated
+    if (item.card.type) {
+      continue;
+    } else if (!fresh) {
       cardStack.splice(cardStack.indexOf(item), 1);
     } else {
       item.card = fresh;
@@ -380,8 +382,8 @@ function tickCards() {
   }
 }
 
-// A card button tapped (on the card it belongs to): Close, Keep up, Favourite (Nestor keeps it), or a timer's Start,
-// Stop or Reset
+// A card button tapped (on the Custom card or an old card): Close, Keep up, Favourite (Nestor keeps it), or a timer's
+// Start, Stop or Reset
 async function cardButton(kind, value, id) {
   const index = cardStack.findIndex((item) => item.card.id === id);
 
@@ -414,31 +416,9 @@ function openSlotCard(id) {
   drawCards();
 }
 
-// The Cards screen: a tile per card with its current value, favourites first, then newest; a tapped tile opens it, a
-// held one asks "Delete ___?" (a favourite says to unfavourite it first)
-function cardsView() {
-  return '<div class="ctiles">' + (data.cards || []).map((card) => {
-    const ask = asking && asking.id === card.id;
-
-    // Asking about this one, or its usual tile
-    if (ask && card.favourite) {
-      return `<div class="ctile asking" data-card="${esc(card.id)}"><b>Unfavourite ${esc(card.name)} first</b>` +
-        '<span class="muted small">Open it and tap ★ Favourite</span><div class="cdelbtns"><button class="ghost" ' +
-        'type="button" data-ckeepcard="1">OK</button></div></div>';
-    } else if (ask) {
-      return `<div class="ctile asking" data-card="${esc(card.id)}"><b>Delete ${esc(card.name)}?</b>` +
-        `<div class="cdelbtns"><button class="cdelete" type="button" data-cdelete="${esc(card.id)}">Delete</button>` +
-        '<button class="ghost" type="button" data-ckeepcard="1">Keep</button></div></div>';
-    }
-    return `<div class="ctile tapme" data-card="${esc(card.id)}" style="--k:${esc(card.colour)}"><b class="klabel">` +
-      `${card.favourite ? "★ " : ""}${esc(card.name)}${card.scheduled ? " 🕒" : ""}</b><span class="cval">` +
-      `${esc(card.summary)}</span></div>`;
-  }).join("") + "</div>";
-}
-
-// Start holding a tile on the Cards screen: its edge goes red and a bar fills; held half a second, it asks to delete
+// Start holding a tile in the card section: its edge glows; held half a second, it shows the type's quick picks
 function holdStart(event) {
-  const tile = event.target.closest("[data-card]");
+  const tile = event.target.closest("[data-ttile]");
   skipClick = false;
 
   // Only a tile on the Cards screen (not its own buttons, and not one already asking)
@@ -447,7 +427,7 @@ function holdStart(event) {
   }
   holdCancel();
   tile.classList.add("holding");
-  held = {id: tile.dataset.card, tile, x: event.clientX, y: event.clientY, timer: setTimeout(holdDone, HOLD_MS)};
+  held = {id: tile.dataset.ttile, tile, x: event.clientX, y: event.clientY, timer: setTimeout(holdDone, HOLD_MS)};
 }
 
 // A finger that moves away from the tile is no hold
@@ -468,46 +448,15 @@ function holdCancel() {
   }
 }
 
-// Held long enough: the tile asks (for a few seconds), and the tap that ends the hold doesn't open the card
+// Held long enough: the type's quick picks show (for a while), and the tap that ends the hold doesn't ask for the card
 function holdDone() {
-  asking = {id: held.id, until: Date.now() + ASK_MS};
+  asking = {id: held.id, until: Date.now() + ASK_MS * 3};
   held = null;
   skipClick = true;
   big.closesAt = Math.max(big.closesAt, Date.now() + BIG_SECONDS * 1000);  // the screen stays while it asks
   renderBig();
 }
-
-// Delete a card from the Cards screen (Nestor keeps favourites), then say so and show what's left
-async function deleteCard(id) {
-  asking = null;
-
-  // A failed call says so rather than nothing
-  try {
-    const reply = await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: "card_delete", id}), signal: AbortSignal.timeout(10000)});
-    const done = await reply.json();
-    showToast(done.deleted ? `Deleted ${done.deleted}` : done.error || "That card couldn't be deleted");
-    big.closesAt = Date.now() + BIG_SECONDS * 1000;
-    await refresh();
-    renderBig();
-  } catch (error) {
-    showToast("Nestor didn't answer; try again");
-  }
-}
-
-// Open a card from the Cards screen: Nestor shows it, as John would
-async function openCardTile(id) {
-  closeBig();
-
-  // A failed call says so rather than nothing
-  try {
-    await fetch("/wall/act", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: "card_seen", id}), signal: AbortSignal.timeout(10000)});
-  } catch (error) {
-    showToast("Nestor didn't answer; try again");
-  }
-}
-
+
 // Where the rail's cards, the clock and the Next card are now (for Claude Desktop's previews of slot cards)
 function wallLayout() {
   const screen = document.getElementById("screen").getBoundingClientRect();
@@ -647,18 +596,6 @@ function clockLeft(seconds) {
   return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
 }
 
-// One timer chip: a ring that fills up as the time runs out, the name and the time left
-function chipHtml(timer, now) {
-  const left = (Date.parse(timer.ends) - now) / 1000;
-  const share = timer.total ? Math.min(1, Math.max(0, 1 - left / timer.total)) : 0;
-  const around = 2 * Math.PI * 7;
-  return '<span class="tchip"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">' +
-    '<circle cx="9" cy="9" r="7" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2.5"/>' +
-    `<circle cx="9" cy="9" r="7" fill="none" stroke="#5adbea" stroke-width="2.5" ` +
-    `stroke-dasharray="${around * share} ${around}" transform="rotate(-90 9 9)"/></svg>` +
-    `<b>${esc(timer.label)}</b>${clockLeft(left)}</span>`;
-}
-
 // The ringing card over the left side: what's ringing, with Stop and Snooze side by side (a study session's switch
 // has Stop only: its next switch keeps its time)
 function ringCard() {
@@ -746,8 +683,7 @@ function renderCards() {
     '<span id="ampm" style="font-size:24px;padding-bottom:8px"></span></div>' +
     `<div id="date" style="font-size:21px;margin-top:8px"></div>${weatherLine()}` +
     (offline ? '<div class="offbadge">Reconnecting to Nestor…</div>' : "") +
-    (data.cards && data.cards.length ? `<span class="cardchip tapme" data-cardsopen="1">▦ Cards · ` +
-      `${data.cards.length}</span>` : "") + '<div class="chips" id="chips"></div></div>';
+    '<span class="cardchip tapme" data-cardsopen="1">▦ Cards</span></div>';
   const later = `<div class="glass pad stack tapme${below > 1 ? " tight" : ""}" data-open="days" ` +
     'style="flex:1;gap:2px;min-height:0;overflow:hidden">' +
     `<div class="row"><span class="label">Later today</span>${header}</div>${laterRows()}</div>`;
@@ -771,14 +707,15 @@ function renderCards() {
   showClock();
 }
 
-// The clock, date, timer chips, the music's progress and the night clock, every second (only these change, not the
-// cards)
+// The clock, date, the music's progress, the night clock and the asking screen, every second (only these change,
+// not the cards; timers show on the Timer card)
 function showClock() {
   const now = new Date();
   const clock = document.getElementById("clock");
   drawNight();
   drawTweaks();
   drawStudy();
+  drawAsking();
   reportScreen();
 
   // The toast goes after its time
@@ -795,7 +732,6 @@ function showClock() {
   if (!clock) {
     return;
   }
-  document.getElementById("chips").innerHTML = live.timers.map((timer) => chipHtml(timer, now.getTime())).join("");
   clock.textContent = `${now.getHours() % 12 || 12}:${String(now.getMinutes()).padStart(2, "0")}`;
   document.getElementById("ampm").textContent = now.getHours() < 12 ? "AM" : "PM";
   document.getElementById("date").textContent = now.toLocaleDateString("en-US", {weekday: "long", month: "long",
@@ -1134,7 +1070,7 @@ function renderBig() {
     holder.innerHTML = "";
     return;
   }
-  const views = {cards: cardsView, days: daysView, weather: weatherView, fencing: fencingView, trip: tripView,
+  const views = {cards: typesView, days: daysView, weather: weatherView, fencing: fencingView, trip: tripView,
     lists: listsView,
     trains: trainsView, playing: playingView, journey: journeyView};
   const flip = FLIPS[big.open] ? `<button class="ghost" type="button" data-flip="${FLIPS[big.open][0]}">` +
@@ -1315,8 +1251,6 @@ function onTap(event) {
   const cross = event.target.closest("[data-cross]");
   const cardTap = event.target.closest("[data-cclose], [data-ckeep], [data-cfav], [data-ctimer]");
   const slotCard = event.target.closest(".cardholder[data-size] .cardbox, .cardholder.opened .cardbox");
-  const tile = event.target.closest("[data-card]");
-  const deleteTap = event.target.closest("[data-cdelete]");
   const keepTap = event.target.closest("[data-ckeepcard]");
   const cardsOpen = event.target.closest("[data-cardsopen]");
 
@@ -1332,6 +1266,8 @@ function onTap(event) {
   if (isOff()) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
+  } else if (typeTap(event)) {
+    return;  // the card types' taps answer John rather than stop him
   } else if (wall.john !== "idle") {
     stopJohn();
   } else if (officeShowing() && !event.target.closest("#cardlayer .cardbox")) {
@@ -1346,13 +1282,9 @@ function onTap(event) {
     cardButton(kind, cardTap.dataset.ctimer || "", cardTap.closest("[data-cid]").dataset.cid);
   } else if (slotCard && !big.open) {
     openSlotCard(slotCard.dataset.cid);
-  } else if (big.open === "cards" && deleteTap) {
-    deleteCard(deleteTap.dataset.cdelete);
   } else if (big.open === "cards" && keepTap) {
     asking = null;
     renderBig();
-  } else if (big.open === "cards" && tile && !tile.classList.contains("asking")) {
-    openCardTile(tile.dataset.card);
   } else if (cardsOpen && !big.open) {
     openBig("cards");
   } else if (big.open === "lists" && cross) {
@@ -1386,6 +1318,7 @@ function followLive() {
     const before = live;
     live = JSON.parse(event.data);
     studyHeard();
+    syncTypeCards();
 
     // A Nestor that started after this page loaded may have a newer page: load it
     if (before.started && live.started && live.started !== before.started) {

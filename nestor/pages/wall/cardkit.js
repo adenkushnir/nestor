@@ -126,6 +126,10 @@ function pieceHtml(piece, view) {
 // its pieces, a note when it couldn't update, and Close / Keep up / Favourite on the side card and the sheet.
 // options: size (the card's own, or "side" when it's opened big), under, turn ([this one, how many]), keepUp, timers
 function cardHtml(card, options) {
+  // John's card types draw themselves (on the wall page; Desktop's previews don't have them)
+  if (card.type && typeof typeCardHtml === "function") {
+    return typeCardHtml(card, options);
+  }
   const size = options.size || card.size;
   const compact = COMPACT_SIZES.includes(size);
   const where = compact ? `compact c${size}` : size === "sheet" ? "cardsheet" : "cardside";
@@ -137,16 +141,19 @@ function cardHtml(card, options) {
   const asOf = card.updated ? `as of ${esc(card.updated.slice(11, 16))} · ` : "";
   const failed = card.error ? `<div class="muted small">${asOf}couldn't update</div>` : "";
   const buttons = compact ? "" : '<div class="cbtns"><button class="ghost" type="button" data-cclose="1">Close' +
-    `</button><button class="ghost" type="button" data-ckeep="1">${options.keepUp ? "Kept up" : "Keep up"}</button>` +
-    `<button class="ghost" type="button" data-cfav="1">${card.favourite ? "★" : "☆"} Favourite</button></div>`;
+    "</button></div>";  // the Custom card closes like the type cards (no Keep up or Favourite)
   const view = {timers: options.timers, compact, opened: size !== card.size};
   return `<div class="glass cardbox ${where}" data-cid="${esc(card.id)}" style="--k:${esc(card.colour)}">` +
-    `<div class="chead"><span class="label klabel">${esc(card.kind)} · ${esc(card.name)}</span>${under}` +
+    `<div class="chead"><span class="label klabel">${esc(card.name)}</span>${under}` +
     `${status}${turn}</div>${card.pieces.map((piece) => pieceHtml(piece, view)).join("")}${failed}${buttons}</div>`;
 }
 
 // Return true if a card has pieces that change every second (so it's drawn again each second)
 function cardMoves(card) {
+  // A type card ticks when it shows a running time (a timer, a clock, buses' minutes, when to leave)
+  if (card.type) {
+    return ["timer", "clock", "buses", "trip"].includes(card.type);
+  }
   return card.pieces.some((piece) => TIME_PIECES.includes(piece.type));
 }
 

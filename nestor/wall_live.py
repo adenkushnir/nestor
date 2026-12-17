@@ -228,6 +228,7 @@ def ring_card(item, now):
 
 # Everything the live feed carries right now
 def live_state(announcer, now=None):
+    from nestor import card_types  # Imported here only: the card types import this module
     now = now or datetime.datetime.now()
     data = timers.timers_data(now)
     chips = []
@@ -248,10 +249,11 @@ def live_state(announcer, now=None):
     return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
             "big": big_request, "commands": commands, "study": study.wall_state(now), "tweaks": tweaks(now),
-            "office": office.office_state(now),
+            "office": office.office_state(now), "cards": card_types.wall_state(now),
             "speaking": announcer.words_playing, "speech": announcer.words,
             "started": health.started.isoformat(timespec="seconds")}
-# The feed hears about every change to the timers and the ringing, the study session, and John's office
+# The feed hears about every change to the timers and the ringing, the study session, and John's office (the card
+# types add themselves, as they import this module)
 timers.listeners.append(poke)
 study.listeners.append(poke)
 office.listeners.append(poke)

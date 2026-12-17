@@ -14,10 +14,12 @@ import sys
 import threading
 import time
 from nestor import campus_buses
+from nestor import card_types
 from nestor import datebook
 from nestor import govee
 from nestor import health
 from nestor import spotify
+from nestor import study
 from nestor import timers
 from nestor import trains
 from nestor import wall_cards
@@ -64,6 +66,7 @@ FEEDS = {
     "events": ("the job that speaks heads-ups before calendar events", ("event_alerts",)),
     "timers": ("the job that rings timers and alarms", ("timers",)),
     "cards": ("the job that refreshes and pops up wall cards", ("wall_cards",)),
+    "card_types": ("the job that keeps the card types' data fresh (buses, trains, weather...)", ("card_types",)),
     "study": ("the job that rings a study session's switches", ("study",)),
     "heat": ("the watch on the board's chip temperature", ("heat_watch",)),
     "lights": ("the Govee lights on the Wi-Fi", ("govee",)),
@@ -73,7 +76,7 @@ FEEDS = {
     "service": ("Nestor itself: starting up, the web server and these repair tools", ("service", "server", "repair",
                                                                                      "__main__", "health")),
 }
-LOOPS = ("github", "reminders", "events", "timers", "cards", "heat")  # Jobs that are a loop a new one can replace
+LOOPS = ("github", "reminders", "events", "timers", "cards", "card_types", "heat")  # Jobs that are a loop a new one can replace
 CAN_REFRESH = ("weather", "trains", "buses", "music", "github", "cards")
 CAN_RESTART = ("service", "weather", "trains", "buses", "music") + LOOPS
 CAN_CLEAR = ("weather", "buses", "trains", "cards", "speech")
@@ -256,7 +259,7 @@ def music_status(now):
 def loop_status(name, now):
     job = parts.get(name)
     every = {"github": getattr(job, "poll_seconds", 300), "reminders": 15, "events": 15, "timers": timers.CHECK_SECONDS,
-             "cards": wall_cards.LOOP_SECONDS, "heat": 60}[name]
+             "cards": wall_cards.LOOP_SECONDS, "heat": 60, "card_types": card_types.LOOP_SECONDS}[name]
 
     # Jobs this Nestor doesn't run (trial mode, a setting, no GitHub login, no chip to watch)
     if not job:
@@ -269,12 +272,19 @@ def loop_status(name, now):
         return status("ok", health.read("timers").get("ok_at"), note="ringing now")
     found = from_record(name, now, every)
     failing = [f"{card['name']} ({card['error']})" for card in wall_cards.read_store()["cards"]
-               if card.get("error")] if name == "cards" else []
+               if card.get("error") and not card.get("moved")] if name == "cards" else []
 
     # Cards that couldn't update are named
     if failing:
         found["note"] = "couldn't update: " + "; ".join(failing)
     return found
+
+# The job that rings a study session's switches: running, and when its last round was
+def study_status(now):
+    # Off where this Nestor doesn't run it (trial mode)
+    if not parts.get("study"):
+        return status("off", note="not running here (trial mode)")
+    return from_record("study", now, study.CHECK_SECONDS)
 
 # The Govee lights found on the Wi-Fi
 def lights_status(now):
@@ -345,7 +355,8 @@ def service_status(now):
 # Each job and feed's health, by name
 STATUS = {"weather": weather_status, "datebook": datebook_status, "calendar": calendar_status,
           "trains": trains_status, "buses": buses_status, "music": music_status, "lights": lights_status,
-          "john": john_status, "speaker": speaker_status, "wall": wall_status, "service": service_status}
+          "john": john_status, "speaker": speaker_status, "wall": wall_status, "service": service_status,
+          "study": study_status}
 
 # One job or feed's health with its line for reading: "weather: BROKEN. Last success Dec 7 6:00 AM. Last error Dec 8
 # 6:00 AM: 401 Unauthorized from Open-Meteo. Next run: ..."
@@ -627,7 +638,8 @@ def restart_loop(name):
     old = parts.get(name)
     announcer = parts.get("announcer")
     makers = {"github": GitHubWatcher, "reminders": ReminderScheduler, "events": EventAlerts,
-              "timers": timers.TimerScheduler, "cards": wall_cards.CardScheduler, "heat": HeatWatcher}
+              "timers": timers.TimerScheduler, "cards": wall_cards.CardScheduler, "heat": HeatWatcher,
+              "card_types": card_types.CardTypesScheduler}
 
     # Only jobs this Nestor runs, and never a timer mid-ring
     if not old or not announcer:

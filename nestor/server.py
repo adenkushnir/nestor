@@ -10,6 +10,7 @@ from flask import jsonify
 from flask import redirect
 from flask import request
 from flask import send_from_directory
+from nestor import card_types
 from nestor import health
 from nestor import repair
 from nestor import datebook
@@ -145,6 +146,7 @@ def create_app(announcer, settings):
     else:
         wall = Wall(settings, RailData(secrets["NJT_USERNAME"], secrets["NJT_PASSWORD"]) if has_rail else None)
     announcer.listeners.append(wall_live.poke)  # the wall's live feed hears at once when words start or stop playing
+    card_types.wall_source = wall  # the Trains and Trip cards use the wall's own trains and plans
 
     repair.parts.update(announcer=announcer, settings=settings, wall=wall, rail=wall.rail,
                         connector_tools=connector_tools)  # What Claude's repair tools may look at and restart
@@ -450,15 +452,18 @@ def create_app(announcer, settings):
         body, error = read_body()
         action = body.get("action") if not error else ""
 
-        # Flip, flip on, cross a thing off (or back on) the lists, a card's buttons, or the Study timer card's Close;
-        # anything else is refused
+        # Flip, flip on, cross a thing off (or back on) the lists, a card's buttons, the Study timer card's Close, or
+        # the card types' taps; anything else is refused
         if action == "study_close" and study.wall_state():
             return jsonify(study.change_session(card="close"))
+        elif str(action).startswith("type_"):
+            return card_type_tap(action, body)
         elif action in ("card_fav", "card_seen", "card_timer", "card_delete") and body.get("id"):
             return jsonify(card_button(action, body["id"], body.get("button", "")))
         elif action == "cross" and body.get("id") not in (None, ""):
             crossed = bool(body.get("crossed"))
             done = (datebook.bring_back if crossed else datebook.cross_off)(body["id"], body.get("kind") or None)
+            card_types.refresh("list")  # the List card shows it crossed off at once
             return jsonify(done)
         elif action == "flip":
             wall_live.set_tweaks(flipped=not wall_live.tweaks()["flipped"], station="", station_until="")
@@ -478,13 +483,50 @@ def create_app(announcer, settings):
             return refused
         body, error = read_body()
 
-        # A plan without its title or start is refused
+        # A plan without its title is refused; it fills the Trip card
         try:
-            shown = wall_cards.plan_card(str(body.get("title") or ""), str(body.get("start") or ""),
-                                         str(body.get("place") or "")) if not error else None
+            title = str(body.get("title") or "").strip() if not error else ""
+
+            # Only a plan with its title
+            if not error and not title:
+                raise ValueError("a plan's card needs its title")
+            shown = card_types.request("trip", {"plan": title}, by="tap") if not error else None
         except ValueError as problem:
             return jsonify(error=str(problem)), 400
-        return error or jsonify(shown=shown["name"])
+        return error or jsonify(shown=shown["made"])
+
+    # A tap on a card type: its tile in the card section ("type_tile"), a choice or quick pick on the asking screen
+    # ("type_answer", "type_pick"), its Cancel ("type_cancel"), a card's Close, ★ Save or a timer's Stop
+    # ("type_close", "type_save", "type_stop"), or renaming or deleting a quick pick ("type_pick_rename",
+    # "type_pick_delete"); bad ones answer 400
+    def card_type_tap(action, body):
+        kind = str(body.get("type") or "")
+
+        # A tap that can't be done says why
+        try:
+            # Each tap its own way
+            if action == "type_tile":
+                done = card_types.tile(kind)
+            elif action == "type_answer":
+                done = card_types.answer_tap(str(body.get("value") or ""))
+            elif action == "type_pick":
+                done = card_types.use_pick(str(body.get("id") or ""))
+            elif action == "type_cancel":
+                done = card_types.cancel_asking()
+            elif action == "type_close":
+                done = card_types.close(kind)
+            elif action == "type_save":
+                done = card_types.save_pick(kind, str(body.get("name") or ""))
+            elif action == "type_stop":
+                done = card_types.stop_item(str(body.get("id") or ""))
+            elif action in ("type_pick_rename", "type_pick_delete"):
+                done = card_types.change_pick(str(body.get("id") or ""), action.split("_")[-1],
+                                              str(body.get("name") or ""))
+            else:
+                raise ValueError(f"there's no {action} tap")
+        except ValueError as problem:
+            return jsonify(error=str(problem)), 400
+        return jsonify(done)
 
     # John says a line of his office's on the speaker, without the chime (nothing in the sleeping period); returns
     # what he said ("" for nothing)
