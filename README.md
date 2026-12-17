@@ -304,10 +304,12 @@ fetched again weekly; live times come from the same feed.
   John") doesn't wake him, because speech-to-text only writes the comma when you're talking *to* John. A trained
   openWakeWord model (`hey_john.onnx` in the project folder) is used instead if you have one.
 - **Speech to text:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) turns what you say into text, on
-  the PC.
+  the PC. With `speech_to_text: openai`, what you say after "Hey John" goes to OpenAI live, while you talk, so the
+  words are ready about half a second after you stop; if OpenAI can't be reached, Whisper hears it instead.
 - **The answer:** Claude (Opus 5.5 at low effort) answers, using Nestor's tools.
 
-**Privacy:** your voice never leaves the PC. Only the text of what you said goes to Claude, along with what Nestor
+**Privacy:** with Whisper, your voice never leaves the PC (with `openai`, what you say after "Hey John" goes to
+OpenAI). Only the text of what you said goes to Claude, along with what Nestor
 looks up for the answer.
 
 ### Setting up John
@@ -320,7 +322,7 @@ looks up for the answer.
    ANTHROPIC_API_KEY=sk-ant-...
    NJT_USERNAME=your NJ Transit developer username (for trains)
    NJT_PASSWORD=its password
-   OPENAI_API_KEY=sk-... (optional: only for speech_to_text "openai" on the board, see board/README.md)
+   OPENAI_API_KEY=sk-... (optional: only for speech_to_text "openai", John's live hearing)
    GOOGLE_MAPS_KEY=... (optional: for John's journeys; a Google Cloud key with Routes API and Places API (New))
    ```
 

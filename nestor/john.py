@@ -43,6 +43,7 @@ FILLER_WORDS = {"the", "a", "an", "uh", "um", "er", "erm", "ah", "oh", "hmm", "h
                 "it", "i", "you", "to", "of", "but", "well", "hey"}
 MAX_MISSES = 2  # How many times in a row John says "Didn't catch that" before he stops listening
 LEAD_IN_FRAMES = 6  # Audio kept from just before speech is noticed in a ringing gap, so a short "stop" isn't clipped
+LIVE_LEAD_FRAMES = 5  # Audio from just before speech is noticed, sent to live hearing so the first word isn't clipped
 RING_COMMAND_SECONDS = 2.5  # How long a command in a ringing gap can take
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                 "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
@@ -149,6 +150,7 @@ class John:
         global current
         current = self
         self.speech_chance = float(settings.get("john_speech_threshold", 0.4))
+        self.live = None  # Live hearing connected ahead of time for the next thing you say
         card_types.tap_listeners.append(self.heard_tap)  # a tap on a card's asking screen cuts him off
 
         # The laptop demo's chat and switches
@@ -324,6 +326,11 @@ class John:
                 self.conversation(first_words, asked)
         finally:
             spotify.undo_duck()
+
+            # Live hearing connected for a follow-up that never came is closed
+            if self.live:
+                self.live.drop()
+                self.live = None
             card_types.clear_asking()  # a card still asking when he stops closes, and nothing is made
 
             # Let ringing carry on
@@ -357,11 +364,16 @@ class John:
             self.recorder.stop()
             play_sound(self.announcer, "done")
         else:
+            self.get_ready_to_hear()
             self.say_clip("start")
 
         # Each round is one thing said and John's answer
         while True:
             listening_fresh = first_round or asked_again
+
+            # Live hearing connects while the follow-up tone plays
+            if heard is None:
+                self.get_ready_to_hear()
 
             # A follow-up: a soft tone says he's still listening, and the glow dims as the time runs out
             if not listening_fresh:
@@ -417,6 +429,7 @@ class John:
                 # After two misses in a row he stops listening rather than ask forever
                 if misses > MAX_MISSES:
                     return
+                self.get_ready_to_hear()
                 self.say_clip("missed")
                 heard = None
                 wait_seconds = FIRST_WAIT_SECONDS
@@ -571,10 +584,12 @@ class John:
     def listen(self, wait_seconds):
         ends = time.time() + wait_seconds
 
-        # Record, and record again if nothing was understood and time is left
+        # Record, and record again if nothing was understood and time is left (each with its own live hearing)
         while True:
-            samples = self.record(max(0.5, ends - time.time()))
-            heard = without_wake_phrase(self.transcribe(samples)) if samples else ""
+            live = self.live or self.start_live()
+            self.live = None
+            samples = self.record(max(0.5, ends - time.time()), live=live)
+            heard = without_wake_phrase(self.hear(samples, live))
 
             # Words heard (more than a stray "the"), nobody spoke, or out of time: stop listening
             if says_something(heard) or not samples or time.time() >= ends:
@@ -586,12 +601,13 @@ class John:
     # Record from the microphone until speech ends; returns the samples, or [] if nobody spoke within wait_seconds.
     # The speech detector judges each moment, so quiet words count and beeps, alarms and background noise don't.
     # lead_in is audio already heard, where speech has started; quietly leaves out the log line (for phrases that may
-    # just be people talking).
-    def record(self, wait_seconds, lead_in=None, max_seconds=MAX_RECORD_SECONDS, quietly=False):
+    # just be people talking); live is live hearing, fed the recording from just before the speech starts.
+    def record(self, wait_seconds, lead_in=None, max_seconds=MAX_RECORD_SECONDS, quietly=False, live=None):
         self.speech.reset_states()
         recorded = list(lead_in or [])
         speech_seconds = MIN_SPEECH_SECONDS if lead_in else 0.0
         quiet_seconds = 0.0
+        fed = 0  # How many recorded frames live hearing has been sent
         best_chance = 0.0
         started = time.time()
 
@@ -605,7 +621,11 @@ class John:
                 self.wait_for_quiet_speaker()
                 self.recorder.start()
                 self.speech.reset_states()
-                recorded, speech_seconds, quiet_seconds, best_chance = [], 0.0, 0.0, 0.0
+
+                # Live hearing starts afresh too
+                if live and fed:
+                    live.clear()
+                recorded, speech_seconds, quiet_seconds, best_chance, fed = [], 0.0, 0.0, 0.0, 0
                 started = time.time()
                 log.info("Waited for the speaker to finish before listening")
                 continue
@@ -620,6 +640,13 @@ class John:
                 quiet_seconds = 0.0
             else:
                 quiet_seconds += FRAME_SECONDS
+
+            # Once speech has started, live hearing gets the moment before it and then each frame as it comes
+            if live and speech_seconds > 0:
+                # Every frame not sent yet (only the last few from before the speech)
+                for frame_to_send in recorded[max(fed, len(recorded) - 1 - LIVE_LEAD_FRAMES):]:
+                    live.feed(frame_to_send)
+                fed = len(recorded)
 
             # Done once speech is followed by a pause; give up if nobody starts talking in time
             if speech_seconds >= MIN_SPEECH_SECONDS and quiet_seconds >= SILENCE_SECONDS:
@@ -652,6 +679,30 @@ class John:
     # given)
     def transcribe(self, samples, speech_to_text=None):
         return (speech_to_text or self.speech_to_text).transcribe(samples)
+
+    # Start hearing the next thing said live, if the speech-to-text can (OpenAI); None otherwise
+    def start_live(self):
+        start = getattr(self.speech_to_text, "start_live", None)
+        return start() if start else None
+
+    # Connect live hearing ahead of time (while his word or a tone plays), so it's ready when you start talking
+    def get_ready_to_hear(self):
+        # One at a time
+        if self.live is None:
+            self.live = self.start_live()
+
+    # The words of a recording ("" if nobody spoke): live hearing has them ready if it was used, otherwise they're
+    # worked out now. Live hearing that isn't needed (nobody spoke, or he was stopped) is closed.
+    def hear(self, samples, live):
+        # Nothing to hear, the words live, or the usual way
+        if not samples or self.cancelled.is_set():
+            # Its connection isn't needed
+            if live:
+                live.drop()
+            return ""
+        elif live:
+            return self.speech_to_text.finish_live(live, samples)
+        return self.transcribe(samples)
 
     # Ask the brain, saying a thinking line if it takes a while, and playing the error sound if it fails
     def answer(self, heard):
