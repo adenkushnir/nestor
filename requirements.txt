@@ -8,4 +8,7 @@ anthropic>=2.10
 openwakeword>=0.6
 pvrecorder>=1.2
 faster-whisper>=1.2
+# For speech_to_text: "openai" (live hearing talks to OpenAI over a websocket)
+openai>=3.58
+websockets>=13.0
 mcp>=2.3
