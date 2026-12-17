@@ -1,7 +1,7 @@
-// Grows the wall to fill its window, keeping its 800 x 480 shape, and shows the mouse pointer when opened from the PC
-const SCREEN_WIDTH = 800;  // The wall's own size: the 7-inch screen's
-const SCREEN_HEIGHT = 480;
-let screenScale = 1;  // How much bigger than 800 x 480 the wall is drawn now (1 on the wall's own screen)
+// Grows the wall to fill its window, keeping its 800 x 500 shape, and shows the mouse pointer when opened from the PC
+const SCREEN_WIDTH = 800;  // The wall's own size: the 10.1-inch screen's shape (1280 x 800 is 1.6 times this)
+const SCREEN_HEIGHT = 500;
+let screenScale = 1;  // How much bigger than 800 x 500 the wall is drawn now (1.6 on the 10.1-inch screen)
 
 // Scale the wall to the window and centre it (black bars where the window's shape differs)
 function fitScreen() {
