@@ -200,10 +200,9 @@ alias briefing='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Hom
 ## Hey John
 
 John is Nestor's voice assistant. Call him in any of these ways, and he answers out loud on the speaker:
-- **"Hey John"**, wait for the tone, then ask;
-- in one breath: **"Hey John, what time is it?"**;
-- with his name at the end: **"What time is it, John?"**, **"Set a timer for 5 minutes, John"**, **"Goodnight
-  John"**, **"Good morning John"**.
+- **"Hey John"**, wait for his word ("Yes boss?"), then ask. Anything said in the same breath as his name is left out:
+  he says his word and listens;
+- **"Goodnight John"** or **"Good morning John"**, in one breath.
 
 "Good morning / start my day" and "goodnight" run straight away without asking Claude. Things he can do:
 

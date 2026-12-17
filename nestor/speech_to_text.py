@@ -68,33 +68,6 @@ class VoskText:
         recognizer.AcceptWaveform(numpy.array(samples, dtype=numpy.int16).tobytes())
         return json.loads(recognizer.FinalResult()).get("text", "").strip()
 
-    # Hear a phrase frame by frame as it's recorded, instead of once it's over
-    def stream(self):
-        return VoskStream(self.vosk.KaldiRecognizer(self.model, SAMPLE_RATE))
-
-# A phrase heard by Vosk as it comes in: its words so far can be asked for at any moment, and all of them at the end
-class VoskStream:
-    # Start with nothing heard
-    def __init__(self, recognizer):
-        self.recognizer = recognizer
-        self.finished = []  # Stretches Vosk is sure of (it finishes one at each pause)
-
-    # Hear one more frame of 16 kHz samples
-    def feed(self, frame):
-        # A stretch that ended is kept now, or its words would be lost
-        if self.recognizer.AcceptWaveform(numpy.array(frame, dtype=numpy.int16).tobytes()):
-            self.finished.append(json.loads(self.recognizer.Result()).get("text", ""))
-
-    # The words so far (the last ones are Vosk's guess until the phrase is over)
-    def words_so_far(self):
-        guess = json.loads(self.recognizer.PartialResult()).get("partial", "")
-        return " ".join(words for words in self.finished + [guess] if words).strip()
-
-    # All the words, once the phrase is over
-    def words(self):
-        last = json.loads(self.recognizer.FinalResult()).get("text", "")
-        return " ".join(words for words in self.finished + [last] if words).strip()
-
 # OpenAI's speech-to-text in the cloud (gpt-transcribe): accurate and quick even on a small board, and it writes
 # punctuation. If the service can't be reached in time, the board's own speech-to-text (fallback) hears it instead.
 class OpenAIText:

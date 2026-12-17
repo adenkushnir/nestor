@@ -216,6 +216,9 @@ def make_announcer(speaker):
     announcer.listeners = []
     announcer.words_playing = False
     announcer.words = {"id": 0, "spans": []}
+    announcer.talk_lock = threading.Lock()
+    announcer.talking = False
+    announcer.talk_held = []
     return announcer
 
 # The announcer carrying on after a failed chime or sound
@@ -227,7 +230,8 @@ class AnnouncerTests(unittest.TestCase):
                    mock.patch.object(announcer_module.tts, "speech_spans", return_value=[]),
                    mock.patch.object(announcer_module.spotify, "duck"),
                    mock.patch.object(announcer_module.spotify, "undo_duck"),
-                   mock.patch.object(announcer_module, "audio_seconds", return_value=2.0)]
+                   mock.patch.object(announcer_module, "audio_seconds", return_value=2.0),
+                   mock.patch.object(announcer_module, "playable_sound", side_effect=lambda name, kind: (name, kind))]
 
         # Each patch is undone after the test
         for patcher in patches:

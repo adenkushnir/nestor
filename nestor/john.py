@@ -1,7 +1,7 @@
 # Hey John: listens on the microphone for "Hey John" (the words, checked by a tiny Whisper model whenever the speech
 # detector hears a short phrase, or a trained openWakeWord model if there is one), records until you stop talking,
 # turns it into text on this computer (faster-whisper, or Vosk on the Tinker Board), asks the brain, and speaks the
-# answer, then listens a few seconds for a follow-up. "Hey John, what time is it?" can be said in one breath.
+# answer, then listens a few seconds for a follow-up. Only "Goodnight John" and "Good morning John" work in one breath.
 import logging
 import os
 import re
@@ -44,8 +44,6 @@ FILLER_WORDS = {"the", "a", "an", "uh", "um", "er", "erm", "ah", "oh", "hmm", "h
 MAX_MISSES = 2  # How many times in a row John says "Didn't catch that" before he stops listening
 LEAD_IN_FRAMES = 6  # Audio kept from just before speech is noticed in a ringing gap, so a short "stop" isn't clipped
 LIVE_LEAD_FRAMES = 5  # Audio from just before speech is noticed, sent to live hearing so the first word isn't clipped
-WAKE_LOOK_FRAMES = 3  # How often (in frames) the words so far are checked for "Hey John" while a phrase comes in
-WAKE_LOOK_WORDS = 3  # Words heard without "Hey John" after which it can't be at the start any more
 RING_COMMAND_SECONDS = 2.5  # How long a command in a ringing gap can take
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
                 "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
@@ -140,64 +138,6 @@ def wake_word_model(settings):
     path = wake_word_path(settings)
     return path if os.path.exists(path) else None
 
-# Watches a phrase that may start with "Hey John" while it's recorded (record() feeds it like live hearing): live
-# hearing connects as the phrase starts, but no sound is sent yet; the quick speech-to-text hears it frame by frame, and
-# once its words so far start with "Hey John", live hearing gets the phrase so far, then the rest as it comes. Phrases
-# without "Hey John" never leave the board.
-class WakeWatch:
-    # Start watching with a new stream from the quick speech-to-text, and connect live hearing (open_live gives None
-    # if it can't)
-    def __init__(self, new_stream, open_live):
-        self.new_stream = new_stream
-        self.stream = new_stream()
-        self.connection = open_live()  # Connected and waiting, with nothing sent
-        self.frames = []  # The phrase so far, for live hearing once he's called
-        self.looking = True  # Still looking for "Hey John"
-        self.live = None  # The connection, once he's called
-
-    # Hear one more frame, opening live hearing once he's called
-    def feed(self, frame):
-        self.frames.append(frame)
-        self.stream.feed(frame)
-
-        # Already live: the frame goes on; otherwise every few frames, a look at the words so far
-        if self.live:
-            self.live.feed(frame)
-        elif self.looking and len(self.frames) % WAKE_LOOK_FRAMES == 0:
-            words_so_far = self.stream.words_so_far()
-
-            # Called: the phrase so far goes live; past the first few words without it, he wasn't called at the start
-            if WAKE_START.search(words_so_far):
-                self.looking = False
-                self.live = self.connection
-
-                # Opened: everything so far goes live, this frame too
-                if self.live:
-                    # Oldest first
-                    for earlier in self.frames:
-                        self.live.feed(earlier)
-            elif len(words_so_far.split()) > WAKE_LOOK_WORDS:
-                self.looking = False
-
-    # The recording started again: so does the watch (live hearing, if open, throws away what it was sent)
-    def clear(self):
-        self.stream = self.new_stream()
-        self.frames = []
-
-        # Open live hearing starts afresh too
-        if self.live:
-            self.live.clear()
-
-    # All the words the quick speech-to-text heard
-    def words(self):
-        return self.stream.words()
-
-    # Close the connection unused
-    def drop(self):
-        # Only if there is one
-        if self.connection:
-            self.connection.drop()
-
 # The Hey John listener, running in the background for the life of the service
 class John:
     # Keep what John needs and start listening in the background
@@ -288,8 +228,8 @@ class John:
                     continue
 
                 # A card tile tapped on the wall: he asks its question out loud. While something rings, a voice in
-                # the gap between bursts may be a plain "stop"; otherwise "Hey John" starts a conversation (with
-                # whatever was said in the same breath)
+                # the gap between bursts may be a plain "stop"; otherwise "Hey John" starts a conversation (or a
+                # greeting said with it runs)
                 if card_types.wants_john.is_set():
                     self.talk(asked=True)
                     recent.clear()
@@ -310,7 +250,8 @@ class John:
 
     # True if "Hey John" was just heard. With a trained model, it scores each moment; otherwise, whenever the speech
     # detector hears a phrase (and the speaker isn't talking), quick speech-to-text (a tiny Whisper model, or Vosk)
-    # checks whether it starts with "Hey John". Anything said after it in the same breath is kept in self.first_words.
+    # checks whether it starts with "Hey John". A morning or night greeting said with it is kept in
+    # self.first_words; anything else said in the same breath is left out.
     def heard_wake_word(self, frame, recent):
         self.first_words = None
 
@@ -329,49 +270,25 @@ class John:
         elif float(self.wake_speech.predict(numpy.array(frame, dtype=numpy.int16))) < self.speech_chance:
             return False
         self.wake_speech.reset_states()
-        watch = self.watch_for_wake()
-        samples = self.record(1.0, lead_in=list(recent), max_seconds=WAKE_PHRASE_SECONDS, quietly=True, live=watch)
-        quick_words = ""
-        live = watch.live if watch else None
-        used = False  # Whether the words were heard live
-
-        # The quick words: heard as the phrase came in, or worked out now
-        if samples:
-            quick_words = watch.words() if watch else self.transcribe(samples, self.wake_speech_to_text)
+        samples = self.record(1.0, lead_in=list(recent), max_seconds=WAKE_PHRASE_SECONDS, quietly=True)
+        quick_words = self.transcribe(samples, self.wake_speech_to_text) if samples else ""
         rest = after_wake_words(quick_words, self.plain) if samples else None
 
-        # Not "Hey John": ignored (and not logged, as it's just people talking), and the connection closed unused
+        # Not "Hey John": ignored (and not logged, as it's just people talking)
         if rest is None:
-            # Nothing of it is wanted
-            if watch:
-                watch.drop()
             return False
 
-        # More was said in the same breath: hear it properly with the main speech-to-text, live if it was opened in
-        # time (unless that's the same one, or it was only a stray word like "the")
-        if rest and (self.wake_speech_to_text is self.speech_to_text or not says_something(rest)):
+        # Only a morning or night greeting said with his name is done at once; anything else said in the same breath
+        # is left out, and he says his word and listens
+        if rest and routine_for(rest):
             self.first_words = rest
-        elif rest:
-            heard = self.hear(samples, live) if live else self.transcribe(samples)
-            used = live is not None
-            plain = not self.speech_to_text.punctuates
-            found = after_wake_words(heard, plain) or without_wake_phrase(heard)
-            self.first_words = found or without_wake_phrase(rest) or None
-
-        # A connection not needed (just "Hey John", a stray word, or he was noticed too late to go live) is closed
-        if watch and not used:
-            watch.drop()
-
-        # A stray word after "Hey John" ("the") isn't a question: he says his word and listens instead
-        if self.first_words and not says_something(self.first_words):
-            log.info("Heard \"Hey John\" (left out the stray %r)", self.first_words)
-            self.first_words = None
-            return True
-        log.info("Heard \"Hey John\"%s", f" and: {self.first_words!r}" if self.first_words else "")
+            log.info("Heard \"Hey John\" and: %r", rest)
+        else:
+            log.info("Heard \"Hey John\"%s", f" (left out {rest!r})" if rest else "")
         return True
 
     # Hold a conversation, pausing any ringing timer or alarm meanwhile so John can be heard; first_words is a
-    # question already asked in the same breath as "Hey John", and asked starts with a card's question (its tile was
+    # morning or night greeting said with "Hey John", and asked starts with a card's question (its tile was
     # tapped)
     def talk(self, first_words=None, asked=False):
         ringing = timers.scheduler and timers.scheduler.ringing
@@ -380,6 +297,7 @@ class John:
         if ringing:
             timers.scheduler.paused.set()
             self.announcer.interrupt()
+        self.announcer.start_talk()  # Alerts and Claude's news wait until you've finished talking
 
         # The lights glow aqua while John listens and thinks (the wall shows it too)
         if govee.lights:
@@ -417,6 +335,7 @@ class John:
                 govee.lights.end_glow()
             wall_live.set_john("idle")
             self.cancelled.clear()  # A stop ends only this conversation; "Hey John" works again straight away
+            self.announcer.end_talk()  # What came in meanwhile is said now
 
     # One conversation: listen (unless the question came with "Hey John"), answer, and keep going while follow-ups come
     # within a few seconds; asked starts it with the question of the card that's asking
@@ -427,8 +346,8 @@ class John:
         asked_again = False  # True right after "Didn't catch that", which is its own cue to talk
         misses = 0
 
-        # A card's question first (its tile was tapped); asked in one breath: a "got it" tone and straight to the
-        # answer; otherwise he says his word ("Yes boss?")
+        # A card's question first (its tile was tapped); a greeting said with his name: a "got it" tone and straight
+        # to it; otherwise he says his word ("Yes boss?")
         if asked:
             # Nothing to ask (a tap got there first)
             if not card_types.asking:
@@ -718,10 +637,8 @@ class John:
 
             # Once speech has started, live hearing gets the moment before it and then each frame as it comes
             if live and speech_seconds > 0:
-                first = 0 if lead_in and not fed else max(fed, len(recorded) - 1 - LIVE_LEAD_FRAMES)
-
-                # Every frame not sent yet (only the last few from before the speech, or all of a lead-in)
-                for frame_to_send in recorded[first:]:
+                # Every frame not sent yet (only the last few from before the speech)
+                for frame_to_send in recorded[max(fed, len(recorded) - 1 - LIVE_LEAD_FRAMES):]:
                     live.feed(frame_to_send)
                 fed = len(recorded)
 
@@ -761,17 +678,6 @@ class John:
     def start_live(self):
         start = getattr(self.speech_to_text, "start_live", None)
         return start() if start else None
-
-    # A watch on a phrase that may start with "Hey John", hearing the rest live once he's called; None unless the quick
-    # speech-to-text can hear as you talk (Vosk) and the main one hears live (OpenAI)
-    def watch_for_wake(self):
-        stream = getattr(self.wake_speech_to_text, "stream", None)
-
-        # Both are needed, and they must be two different ones
-        if (not stream or not hasattr(self.speech_to_text, "start_live")
-                or self.wake_speech_to_text is self.speech_to_text):
-            return None
-        return WakeWatch(stream, self.start_live)
 
     # Connect live hearing ahead of time (while his word or a tone plays), so it's ready when you start talking
     def get_ready_to_hear(self):
