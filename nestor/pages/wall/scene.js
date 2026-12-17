@@ -10,12 +10,16 @@ const WEATHERS = [
   {id: "snow", picture: "snow", outfit: "snow", fair: false},
   {id: "fog", picture: "fog", outfit: "fog", fair: false}
 ];
-// His three spots: where his feet go and how tall he is there
+// His three spots: where his feet go and how tall he is there; each is on the track, but the pool's rim is a step off
+// it (step), from the track's point right behind it
 const SPOTS = [
   {id: "tree", x: 212, y: 300, tall: 72},
-  {id: "pool", x: 302, y: 285, tall: 70},
-  {id: "pergola", x: 362, y: 288, tall: 50}
+  {id: "pool", x: 302, y: 285, tall: 70, step: true},
+  {id: "pergola", x: 372, y: 276, tall: 64}
 ];
+// The dry way every walk follows, so he never crosses the water: its points (feet and height), from the tree along the
+// grass behind the pool, then along the deck to the pergola
+const TRACK = [[212, 300, 72], [248, 279, 70], [302, 279, 69], [358, 277, 66], [372, 276, 64]];
 const IDLES = ["watch", "tie", "look", "stand"];  // "stand" plays his resting pose's own video
 const WALK_FRAMES = ["cycle2-1", "cycle2-2", "cycle2-3", "cycle2-4", "cycle2-5", "cycle2-6", "cycle2-7", "cycle2-8"];
 const MOVE_FPS = 12;  // His video moves play this many frames a second
@@ -95,7 +99,9 @@ let glowShown = "";  // The state and night the glow was last drawn for (steady,
 const EDGES = [[0, 0, 800, 0], [800, 0, 800, 500], [800, 500, 0, 500], [0, 500, 0, 0]];
 const light = {name: "morning", from: "morning", to: "morning", mix: 0, late: 0};
 const hare = {x: 212, y: 300, tall: 72, facing: 1, spot: "tree", pose: "stand", fromPose: "stand", poseAt: 0,
-  walk: null, idle: null, nextActAt: 4000, play: null, stride: 0};
+  walk: null, idle: null, nextActAt: 4000, play: null, stride: 0, along: 0};  // along: how far along the track he is
+const TRACK_AT = pathDistances(TRACK);
+const TRACK_POINTS = TRACK.map((point, index) => [...point, TRACK_AT[index]]);  // Each with how far along it is
 const images = {};
 let moves = {};  // His video moves by pose, from john-moves.json: frames, sheet cell, size, feet, eyes in each frame
 const sheets = {};  // The loaded sheets of frames for the outfit he's wearing
@@ -340,13 +346,72 @@ function actGap() {
   return 20000 + Math.random() * 20000;
 }
 
-// Start walking to a spot
+// How far along a path (a list of points, each starting with x and y) each of its points is
+function pathDistances(points) {
+  const distances = [0];
+
+  // Each point after the first adds the stretch to it
+  for (let index = 1; index < points.length; index++) {
+    const [x, y] = points[index];
+    const [lastX, lastY] = points[index - 1];
+    distances.push(distances[index - 1] + Math.hypot(x - lastX, y - lastY));
+  }
+  return distances;
+}
+
+// The point a distance along a path: each of its numbers (feet, height...) part way between two of its points
+function alongPath(points, distances, along) {
+  // The stretch the distance falls in (the last one if it's past the end)
+  for (let index = 1; index < points.length; index++) {
+    // In this stretch
+    if (along <= distances[index] || index === points.length - 1) {
+      const length = distances[index] - distances[index - 1] || 1;
+      const share = Math.min(1, Math.max(0, (along - distances[index - 1]) / length));
+      return points[index - 1].map((value, place) => value + (points[index][place] - value) * share);
+    }
+  }
+  return points[0];
+}
+
+// How far along the track a spot is (a step-off spot: the track's point right behind it)
+function spotAlong(spot) {
+  return TRACK_AT[TRACK.findIndex(([x]) => x === spot.x)];
+}
+
+// Start walking to a spot along the track, from wherever he is: off it first if he's on the pool's rim, through the
+// track's points on the way, and onto the rim at the end if that's where he's going
 function walkTo(spotId, now) {
   const spot = byId(SPOTS, spotId);
-  const distance = Math.hypot(spot.x - hare.x, spot.y - hare.y);
-  hare.walk = {fromX: hare.x, fromY: hare.y, fromTall: hare.tall, to: spot, start: now,
-    duration: Math.max(1200, distance * 22), distance};
-  hare.facing = spot.x < hare.x ? -1 : 1;
+  const toAlong = spotAlong(spot);
+  const behind = alongPath(TRACK_POINTS, TRACK_AT, hare.along);
+  const points = [[hare.x, hare.y, hare.tall, hare.along]];
+
+  // Off the track: a step back onto it first
+  if (Math.hypot(behind[0] - hare.x, behind[1] - hare.y) > 0.5) {
+    points.push(behind);
+  }
+
+  // The track's points he passes, in the order he reaches them
+  for (const point of toAlong > hare.along ? TRACK_POINTS : [...TRACK_POINTS].reverse()) {
+    // Only those between where he is and the spot
+    if (Math.min(hare.along, toAlong) < point[3] && point[3] < Math.max(hare.along, toAlong)) {
+      points.push(point);
+    }
+  }
+  points.push(alongPath(TRACK_POINTS, TRACK_AT, toAlong));
+
+  // A spot off the track: a last step onto it
+  if (spot.step) {
+    points.push([spot.x, spot.y, spot.tall, toAlong]);
+  }
+  const distances = pathDistances(points);
+  const distance = distances[distances.length - 1];
+  hare.walk = {points, distances, start: now, duration: Math.max(1200, distance * 22), distance};
+
+  // He sets off facing the way he's going along the track
+  if (toAlong !== hare.along) {
+    hare.facing = toAlong < hare.along ? -1 : 1;
+  }
   hare.spot = spotId;
   hare.idle = null;
   hare.play = null;
@@ -406,9 +471,13 @@ function direct(now) {
   // Walking: move along until he's there, stepping through the strides
   if (hare.walk) {
     const progress = Math.min(1, (now - hare.walk.start) / hare.walk.duration);
-    hare.x = hare.walk.fromX + (hare.walk.to.x - hare.walk.fromX) * progress;
-    hare.y = hare.walk.fromY + (hare.walk.to.y - hare.walk.fromY) * progress;
-    hare.tall = hare.walk.fromTall + (hare.walk.to.tall - hare.walk.fromTall) * progress;
+    const place = alongPath(hare.walk.points, hare.walk.distances, hare.walk.distance * progress);
+
+    // He faces the way this stretch goes (not on the step onto the pool's rim or off it)
+    if (Math.abs(place[0] - hare.x) > Math.abs(place[1] - hare.y)) {
+      hare.facing = place[0] < hare.x ? -1 : 1;
+    }
+    [hare.x, hare.y, hare.tall, hare.along] = place;
     const travelled = hare.walk.distance * progress;
     const strides = outfit() === "sun" ? "sun-cycle" : "cycle";
 
