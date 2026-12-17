@@ -12,6 +12,7 @@ import numpy
 import openwakeword.utils
 from openwakeword.model import Model as WakeWordModel
 from openwakeword.vad import VAD
+from nestor import card_types
 from nestor import clips
 from nestor import govee
 from nestor import routines
@@ -148,6 +149,7 @@ class John:
         global current
         current = self
         self.speech_chance = float(settings.get("john_speech_threshold", 0.4))
+        card_types.tap_listeners.append(self.heard_tap)  # a tap on a card's asking screen cuts him off
 
         # The laptop demo's chat and switches
         if settings.get("demo"):
@@ -166,6 +168,12 @@ class John:
         self.announcer.interrupt()
         log.info("John was stopped from the wall")
         return True
+
+    # A tap answered the card he's asking about: he stops talking (and listening) and says what comes next
+    def heard_tap(self):
+        # Only in a conversation
+        if wall_live.john_state != "idle":
+            self.announcer.interrupt()
 
     # Set up the wake word, speech detector, microphone, speech-to-text and brain, then wait for "Hey John" forever
     def run(self):
@@ -217,9 +225,13 @@ class John:
                 if demo_talk and self.demo_frame(frame):
                     continue
 
-                # While something rings, a voice in the gap between bursts may be a plain "stop"; otherwise "Hey John"
-                # starts a conversation (with whatever was said in the same breath)
-                if self.voice_in_ringing_gap(frame):
+                # A card tile tapped on the wall: he asks its question out loud. While something rings, a voice in
+                # the gap between bursts may be a plain "stop"; otherwise "Hey John" starts a conversation (with
+                # whatever was said in the same breath)
+                if card_types.wants_john.is_set():
+                    self.talk(asked=True)
+                    recent.clear()
+                elif self.voice_in_ringing_gap(frame):
                     self.ring_command(list(recent))
                     recent.clear()
                 elif self.heard_wake_word(frame, recent):
@@ -282,8 +294,9 @@ class John:
         return True
 
     # Hold a conversation, pausing any ringing timer or alarm meanwhile so John can be heard; first_words is a
-    # question already asked in the same breath as "Hey John"
-    def talk(self, first_words=None):
+    # question already asked in the same breath as "Hey John", and asked starts with a card's question (its tile was
+    # tapped)
+    def talk(self, first_words=None, asked=False):
         ringing = timers.scheduler and timers.scheduler.ringing
 
         # Ringing is cut off at once and waits while John talks; it carries on afterwards unless it was stopped
@@ -296,6 +309,8 @@ class John:
             govee.lights.start_glow()
         wall_live.set_john("listening")
         self.cancelled.clear()
+        card_types.wants_john.clear()
+        card_types.tapped.clear()
 
         # The ringing always resumes, the glow ends and the music comes back up, even if the conversation fails
         try:
@@ -304,11 +319,12 @@ class John:
             # In the demo, a typed turn in progress finishes first
             if demo_talk:
                 with demo_talk.turn_lock:
-                    self.conversation(first_words)
+                    self.conversation(first_words, asked)
             else:
-                self.conversation(first_words)
+                self.conversation(first_words, asked)
         finally:
             spotify.undo_duck()
+            card_types.clear_asking()  # a card still asking when he stops closes, and nothing is made
 
             # Let ringing carry on
             if timers.scheduler:
@@ -321,16 +337,23 @@ class John:
             self.cancelled.clear()  # A stop ends only this conversation; "Hey John" works again straight away
 
     # One conversation: listen (unless the question came with "Hey John"), answer, and keep going while follow-ups come
-    # within a few seconds
-    def conversation(self, first_words=None):
+    # within a few seconds; asked starts it with the question of the card that's asking
+    def conversation(self, first_words=None, asked=False):
         heard = first_words
         wait_seconds = FIRST_WAIT_SECONDS
         first_round = True
         asked_again = False  # True right after "Didn't catch that", which is its own cue to talk
         misses = 0
 
-        # Asked in one breath: a "got it" tone and straight to the answer; otherwise he says his word ("Yes boss?")
-        if heard:
+        # A card's question first (its tile was tapped); asked in one breath: a "got it" tone and straight to the
+        # answer; otherwise he says his word ("Yes boss?")
+        if asked:
+            # Nothing to ask (a tap got there first)
+            if not card_types.asking:
+                return
+            self.say_line(card_types.asking["question"])
+            wait_seconds = card_types.ASK_SECONDS
+        elif heard:
             self.recorder.stop()
             play_sound(self.announcer, "done")
         else:
@@ -348,6 +371,33 @@ class John:
             heard = heard or self.listen(wait_seconds)
             self.dim_glow(0)
             first_round = asked_again = False
+
+            # A tap on the asking screen got there first: he says the card's next question, or what was made, and
+            # stops
+            if card_types.tapped.is_set() and not self.cancelled.is_set():
+                card_types.tapped.clear()
+                heard = None
+
+                # The card still asks: its next question
+                if card_types.asking:
+                    self.say_line(card_types.asking["question"])
+                    wait_seconds = card_types.ASK_SECONDS
+                    first_round = True
+                    continue
+                self.say_line((card_types.tap_result or {}).get("said") or "")
+                return
+
+            # Silence while a card asks: its question once more, then the card closes and nothing is made
+            if heard is None and card_types.asking and not self.cancelled.is_set():
+                again = card_types.silence()
+
+                # Asked once more, or closed
+                if again:
+                    self.say_line(again)
+                    wait_seconds = card_types.ASK_SECONDS
+                    first_round = True
+                    continue
+                return
 
             # Nobody spoke, or he was told to stop: the conversation is over
             if heard is None or self.cancelled.is_set():
@@ -384,7 +434,13 @@ class John:
             # The demo page's chat shows what was heard
             if demo_talk:
                 demo_state.add("me", heard, "Hey John")
-            answer = self.answer(heard)
+            tapped_answer = card_types.answer_words(heard)  # a card's choice or quick pick said by name
+
+            # A choice said answers the card at once; anything else is for Claude
+            if tapped_answer:
+                answer = tapped_answer.get("ask") or tapped_answer.get("said") or ""
+            else:
+                answer = self.answer(heard)
 
             # ...and what John answered
             if demo_talk and answer:
@@ -405,6 +461,7 @@ class John:
                 return
             self.recorder.start()
             wait_seconds = LOOKING_SECONDS if self.brain.tools.showed_look else self.follow_up_seconds
+            wait_seconds = card_types.ASK_SECONDS if card_types.asking else wait_seconds  # 8 s for a card's answer
             self.brain.tools.showed_look = False
             heard = None
 
@@ -538,8 +595,9 @@ class John:
         best_chance = 0.0
         started = time.time()
 
-        # Read frames until speech has been followed by a pause, the time runs out, or he's told to stop
-        while time.time() - started < max_seconds and not self.cancelled.is_set():
+        # Read frames until speech has been followed by a pause, the time runs out, or he's told to stop (or a tap
+        # answered the card he's asking about)
+        while time.time() - started < max_seconds and not self.cancelled.is_set() and not card_types.tapped.is_set():
             # Nestor talking on the speaker isn't the user: wait until it's done, then listen afresh (John's own
             # tones don't count, so words right after the listening tone are kept)
             if self.announcer.speaking:
@@ -571,10 +629,24 @@ class John:
                          self.speech_chance)
                 return []
 
+        # A tap answered meanwhile: what was heard isn't the answer
+        if card_types.tapped.is_set():
+            return []
+
         # Phrases that may just be people talking aren't logged
         if not quietly:
             log.info("Recorded %.1f s (speech %.1f s)", len(recorded) * FRAME_SECONDS, speech_seconds)
         return [sample for frame in recorded for sample in frame]
+
+    # Say a line and wait until the speaker's done, then listen again ("" says nothing)
+    def say_line(self, line):
+        wall_live.set_john("talking")
+
+        # Only a line with words
+        if line:
+            self.announcer.say(line, with_chime=False).wait(ANSWER_TIMEOUT_SECONDS)
+        self.wait_for_quiet_speaker()
+        self.recorder.start()
 
     # Turn recorded samples into text ("" if nothing was said); speech_to_text is the one to use (the main one unless
     # given)

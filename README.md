@@ -509,27 +509,28 @@ restarted (after an update, say) the page loads itself again, so it's never left
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.
   The Lists screen has a To do column first (to-dos and today's reminders); tap anything there to cross it off or
   bring it back.
-- **Cards:** John makes cards on the spot from the wall's own generic pieces (big number, line, list, rows, bar,
-  clock, countdown, timer and more): "show me the time in Tokyo", "a countdown to my trip", "the Knicks score",
-  "Paris weather", "put a 25-minute focus timer on the wall". A card can be small (the trains card's size), medium
-  (twice as tall) or wide (over the Next card) and sit in a slot: on top of Next Trains, under the clock, or at the
-  top or bottom of the right-hand cards, which make room for it. Cards sharing a slot take turns every 10 seconds,
-  and tapping one opens it big. Bigger cards slide in over the right-hand cards (the side card) or cover the wall
-  (the sheet). A card too big for its size is refused with what it needs. Small cards look like the trains card;
-  bigger ones are coloured by kind (clocks aqua, live red, countdowns amber, timers green, facts blue, plans violet,
-  weather sky). Any card can show a status in its label row (red with a dot while something's live), pop up by itself
-  while something is true ("show the Rutgers game while it's on", closing 10 minutes after it ends), and show other
-  lines when its source has nothing ("Next: vs Michigan · Wed Dec 9"). Facts close after 30 seconds, live cards stay
-  until they're over, and Keep up keeps one until you close it or bedtime; Favourite, Close and Keep up are along the
-  bottom of big cards. Every card is kept and named ("show Tokyo time", "rename it Tokyo", "delete the Paris card"),
-  and ones nobody opens for 30 days go unless they're favourites; the "Cards" chip under the clock opens them all,
-  and holding a card's tile there for half a second asks "Delete ___?" (favourites have to be unfavourited first).
-  Cards can pop up by themselves with a soft chime ("show the weather card every weekday at 7", "show my flight card
-  3 hours before"), never at night. Information comes from the board (clocks, countdowns, timers, which are real
-  Nestor timers), free sources (weather anywhere, live sports scoreboards with logos, records and the next game,
-  Rutgers buses, Datebook plans, any free public JSON feed on the internet), or a small Claude web search at a
-  sensible pace (at most 100 a day, 3 live cards at once, stopping after 3 hours or when it's over). Cards he can't
-  make yet are kept as ideas in `data/wall_cards.json`.
+- **Cards:** 13 fixed card types, each one card with a plain name: Timer, Study timer, Alarm, Buses, Trains, Trip,
+  Weather, Clock, Countdown, Scores, List, Package and Custom. The "Cards" button under the clock opens a tile for
+  each. Ask John ("show me the buses", "set a timer") or tap a tile, and only what's missing is asked, one short
+  question at a time: John says it, and the wall shows the blank card (dashed slots where the answers go), the
+  question, the type's quick picks in blue and real choices in grey (stops near home and recent ones, the routes that
+  call there, Datebook's lists...), and Cancel. A tap and a spoken answer do the same; whichever comes first wins,
+  and a tap cuts John off. Silence gets the question once more, then the card closes with nothing made; an answer
+  that doesn't fit gets one sentence, then the question again. Trains (your usual line, both ways), Trip (the next
+  Datebook plan, or the one Datebook's Show on wall sends), Weather (home, today) and Package (the next delivery) ask
+  nothing. There's one Timer card: a second timer joins it, three or more show the two that end soonest and "+1
+  more", tapping it lists each with its own Stop, and it goes blank when the last ends; the Alarm card works the same
+  way. Each type has its own spot (Timer and Alarm top right; Buses, Trains, Weather and Custom over Next Trains;
+  Clock, Countdown, Scores and Package bottom right; Trip over the Next card; List as the side card); cards sharing a
+  spot take turns, newest first. The Buses card puts each bus on its line where the live feed says it is (and leaves
+  off one it doesn't know); the College Ave quick pick draws the buses on a little College Ave street map. Close hides
+  a Timer, Alarm or Study timer (it goes on, and comes back for a new one) and empties any other; filled cards close
+  by themselves after 3 hours. ★ Save on an opened card keeps it as a quick pick, named from its answers ("LX at The
+  Yard"); hold a tile to delete its picks, and tell John to rename one. Custom is for anything else: John (or Claude
+  Desktop) builds it from the wall's generic pieces (big number, line, list, rows, bar, chart, picture...), always
+  named Custom. The card types are in `nestor/card_types.py` and `pages/wall/cardtypes.js`; what's up and the quick
+  picks are kept in `data/card_types.json`. The old named cards were moved over once (backed up first to
+  `data/wall_cards.before-card-types.json`) and are hidden until they're deleted.
 - **When things go wrong:** if Nestor stops answering, the cards stay with their last information, dimmed, with
   "Reconnecting to Nestor…". The wall goes lite by itself (solid glass, only the hare and the weather moving, 15
   frames a second) when the board's chip passes 85 °C or the frames can't keep up, and back when things recover.

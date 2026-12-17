@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from nestor import campus_buses
+from nestor import card_types
 from nestor import datebook
 from nestor import govee
 from nestor import health
@@ -64,6 +65,7 @@ FEEDS = {
     "events": ("the job that speaks heads-ups before calendar events", ("event_alerts",)),
     "timers": ("the job that rings timers and alarms", ("timers",)),
     "cards": ("the job that refreshes and pops up wall cards", ("wall_cards",)),
+    "card_types": ("the job that keeps the card types' data fresh (buses, trains, weather...)", ("card_types",)),
     "study": ("the job that rings a study session's switches", ("study",)),
     "heat": ("the watch on the board's chip temperature", ("heat_watch",)),
     "lights": ("the Govee lights on the Wi-Fi", ("govee",)),
@@ -73,7 +75,7 @@ FEEDS = {
     "service": ("Nestor itself: starting up, the web server and these repair tools", ("service", "server", "repair",
                                                                                      "__main__", "health")),
 }
-LOOPS = ("github", "reminders", "events", "timers", "cards", "heat")  # Jobs that are a loop a new one can replace
+LOOPS = ("github", "reminders", "events", "timers", "cards", "card_types", "heat")  # Jobs that are a loop a new one can replace
 CAN_REFRESH = ("weather", "trains", "buses", "music", "github", "cards")
 CAN_RESTART = ("service", "weather", "trains", "buses", "music") + LOOPS
 CAN_CLEAR = ("weather", "buses", "trains", "cards", "speech")
@@ -256,7 +258,7 @@ def music_status(now):
 def loop_status(name, now):
     job = parts.get(name)
     every = {"github": getattr(job, "poll_seconds", 300), "reminders": 15, "events": 15, "timers": timers.CHECK_SECONDS,
-             "cards": wall_cards.LOOP_SECONDS, "heat": 60}[name]
+             "cards": wall_cards.LOOP_SECONDS, "heat": 60, "card_types": card_types.LOOP_SECONDS}[name]
 
     # Jobs this Nestor doesn't run (trial mode, a setting, no GitHub login, no chip to watch)
     if not job:
@@ -627,7 +629,8 @@ def restart_loop(name):
     old = parts.get(name)
     announcer = parts.get("announcer")
     makers = {"github": GitHubWatcher, "reminders": ReminderScheduler, "events": EventAlerts,
-              "timers": timers.TimerScheduler, "cards": wall_cards.CardScheduler, "heat": HeatWatcher}
+              "timers": timers.TimerScheduler, "cards": wall_cards.CardScheduler, "heat": HeatWatcher,
+              "card_types": card_types.CardTypesScheduler}
 
     # Only jobs this Nestor runs, and never a timer mid-ring
     if not old or not announcer:

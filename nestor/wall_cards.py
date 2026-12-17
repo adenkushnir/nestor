@@ -560,9 +560,10 @@ def summary(card):
             return filled(piece.get("text") or piece.get("label") or piece["type"].replace("_", " "), values)
     return ""
 
-# Every card ready for the wall, favourites first, then the most recently opened
+# Every card ready for the wall (not the old ones moved to the card types), favourites first, then the most
+# recently opened
 def wall_cards(now=None):
-    cards = read_store()["cards"]
+    cards = [card for card in read_store()["cards"] if not card.get("moved")]  # moved ones wait to be deleted
     favourites = [card for card in cards if card.get("favourite")]
     others = sorted([card for card in cards if not card.get("favourite")], key=lambda card: card.get("opened", ""),
                     reverse=True)
