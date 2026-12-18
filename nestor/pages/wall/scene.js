@@ -20,11 +20,14 @@ const SPOTS = [
 // The dry way every walk follows, so he never crosses the water: its points (feet and height), from the tree along the
 // grass behind the pool, then along the deck to the pergola
 const TRACK = [[212, 300, 72], [248, 279, 70], [302, 279, 69], [358, 277, 66], [372, 276, 64]];
-const IDLES = ["watch", "tie", "look", "stand"];  // "stand" plays his resting pose's own video
+const IDLES = ["watch", "tie", "look", "ears", "stretch", "bounce", "around", "sky"];  // His idle moves on dry days
 const WALK_FRAMES = ["cycle2-1", "cycle2-2", "cycle2-3", "cycle2-4", "cycle2-5", "cycle2-6", "cycle2-7", "cycle2-8"];
 const MOVE_FPS = 12;  // His video moves play this many frames a second
 const STRIDE_SHARE = 0.08;  // Each frame of a video stride moves him this share of his height (12 make a full cycle)
-const RESTING = ["stand", "sunglasses", "umbrella", "snow", "fog"];  // Poses whose video plays only now and then
+const RESTING = ["stand", "sunglasses", "umbrella", "snow", "fog"];  // His resting poses: their video loops
+const LOOPING = [...RESTING, "sit", "sun-sit"];  // Poses whose video plays on a loop, forwards then backwards
+const IN_THE_POOL = 0.12;  // Sitting on the pool's rim: the share of his height shown below his seat (shins in)
+const ON_THE_RIM = 0.06;  // ...and how far up his seat is lifted from his spot, onto the white rim (share of his height)
 // The hare's poses: each cut-out's size at the standing height, and where his eyes are (fractions)
 const POSES = {standing: 230, poses: {
   "umbrella-watch": {"w": 144, "h": 262, "eyes": [[0.432, 0.31], [0.517, 0.304]]},
@@ -98,8 +101,9 @@ const GLOW_WIDTH = 28;
 let glowShown = "";  // The state and night the glow was last drawn for (steady, so only a change redraws it)
 const EDGES = [[0, 0, 800, 0], [800, 0, 800, 500], [800, 500, 0, 500], [0, 500, 0, 0]];
 const light = {name: "morning", from: "morning", to: "morning", mix: 0, late: 0};
+// John on the wall (along: how far along the track he is; nextActAt / nextWalkAt: when his next move / walk is due)
 const hare = {x: 212, y: 300, tall: 72, facing: 1, spot: "tree", pose: "stand", fromPose: "stand", poseAt: 0,
-  walk: null, idle: null, nextActAt: 4000, play: null, stride: 0, along: 0};  // along: how far along the track he is
+  walk: null, idle: null, nextActAt: 4000, nextWalkAt: 20000, play: null, stride: 0, along: 0};
 const TRACK_AT = pathDistances(TRACK);
 const TRACK_POINTS = TRACK.map((point, index) => [...point, TRACK_AT[index]]);  // Each with how far along it is
 const images = {};
@@ -256,10 +260,10 @@ function poseFor(action) {
     pose = `${dress}-${action}`;
   } else if (dress && action === "dozing") {
     pose = `dozing-${dress}`;
-  } else if (dress && action === "watch") {
-    pose = `${dress}-watch`;
+  } else if (dress && (action === "watch" || action === "shiver")) {
+    pose = `${dress}-${action}`;
   }
-  return POSES.poses[pose] ? pose : POSES.poses[dress] ? dress : action;
+  return POSES.poses[pose] || moves[pose] ? pose : POSES.poses[dress] ? dress : action;
 }
 
 // Change to a pose with a short fade from the one before
@@ -272,8 +276,8 @@ function setPose(pose, now) {
   hare.pose = pose;
   hare.poseAt = now;
 
-  // A new pose plays its video once, then holds its still picture (his resting pose only plays now and then)
-  if (RESTING.includes(pose)) {
+  // A new pose plays its video once, then holds its still picture (looping poses play on their own)
+  if (LOOPING.includes(pose)) {
     hare.play = null;
   } else {
     playMove(pose, now);
@@ -305,7 +309,7 @@ function loadOutfitMoves() {
     return;
   }
   movesFor = dress;
-  const wanted = ["stand", "watch", "tie", "look", "listening", "thinking", "dozing"].map(poseFor);
+  const wanted = ["stand", "listening", "thinking", "dozing", "sit", "shiver", ...IDLES].map(poseFor);
   wanted.push(dress === "sun" ? "sun-cycle" : "cycle");
 
   // Let go of the sheets this outfit doesn't use
@@ -330,7 +334,7 @@ function playMove(pose, now) {
     return 0;
   }
   hare.play = {pose, start: now};
-  return moves[pose].frames / MOVE_FPS * 1000;
+  return moves[pose].frames / (moves[pose].rate || MOVE_FPS) * 1000;
 }
 
 // Start an idle moment: a pose held while its video plays once (3.5 seconds if it has none); "stand" is his resting
@@ -338,12 +342,24 @@ function playMove(pose, now) {
 function idleMoment(action, now) {
   const pose = poseFor(action);
   setPose(pose, now);
-  hare.idle = {pose: action, until: now + (playMove(pose, now) || 3500)};
+  const lasts = action === "sit" ? 15000 + Math.random() * 10000 : playMove(pose, now) || 3500;
+  hare.idle = {pose: action, until: now + lasts};
 }
 
-// How long until he does something again: 20 to 40 seconds
+// How long until he does something again: 20 to 40 seconds (his next walk, or on wet days his next move)
 function actGap() {
   return 20000 + Math.random() * 20000;
+}
+
+// How long until his next idle move on a dry day: 8 to 15 seconds
+function moveGap() {
+  return 8000 + Math.random() * 7000;
+}
+
+// The idle moves he can do now: those with a still picture, or whose video is ready (sitting only at the pool)
+function idleChoices() {
+  const actions = hare.spot === "pool" ? [...IDLES, "sit"] : IDLES;
+  return actions.filter((action) => POSES.poses[poseFor(action)] || (!wall.lite && sheetFor(poseFor(action))));
 }
 
 // How far along a path (a list of points, each starting with x and y) each of its points is
@@ -497,7 +513,8 @@ function direct(now) {
       hare.poseAt = now;
       hare.pose = poseFor("stand");
       hare.fromPose = hare.pose;
-      hare.nextActAt = now + actGap();
+      hare.nextActAt = now + moveGap();
+      hare.nextWalkAt = now + actGap();
     }
     return;
   }
@@ -508,27 +525,29 @@ function direct(now) {
     return;
   }
 
-  // An idle moment that has run its time ends back in the resting pose
-  if (hare.idle && now > hare.idle.until) {
+  // An idle moment that has run its time ends back in the resting pose; so does sitting once its video is gone (the
+  // weather changed his outfit), as sitting has no still picture to fall back on
+  if (hare.idle && (now > hare.idle.until || (hare.idle.pose === "sit" && !moveFrameReady(hare.pose)))) {
     hare.idle = null;
-    hare.nextActAt = now + actGap();
+    hare.nextActAt = now + (fair ? moveGap() : actGap());
   }
 
-  // Nothing going on: hold his outfit's pose, and pick the next thing to do when it's time
+  // Nothing going on: his outfit's resting pose (its video loops), and the next thing to do when it's time
   if (!hare.idle) {
     setPose(poseFor("stand"), now);
+    const choices = idleChoices();
 
-    // Time for something new: on dry days a walk or an idle moment, on wet days his resting pose's video now and then
-    if (fair && now > hare.nextActAt) {
-      // Half the time a walk to another spot (not while a card is under the clock), otherwise an idle moment
-      if (Math.random() < 0.5 && !wall.leftCard) {
-        const others = SPOTS.filter((spot) => spot.id !== hare.spot);
-        walkTo(others[Math.floor(Math.random() * others.length)].id, now);
-      } else {
-        idleMoment(IDLES[Math.floor(Math.random() * IDLES.length)], now);
-      }
-    } else if (now > hare.nextActAt) {
-      idleMoment("stand", now);
+    // Dry days: a walk to another spot every so often (not while a card is under the clock), idle moves in between;
+    // wet days: snow has him shiver now and then, otherwise he just stands
+    if (fair && now > hare.nextWalkAt && !wall.leftCard) {
+      const others = SPOTS.filter((spot) => spot.id !== hare.spot);
+      walkTo(others[Math.floor(Math.random() * others.length)].id, now);
+    } else if (fair && now > hare.nextActAt && choices.length) {
+      idleMoment(choices[Math.floor(Math.random() * choices.length)], now);
+    } else if (!fair && now > hare.nextActAt && outfit() === "snow" && !wall.lite && sheetFor(poseFor("shiver"))) {
+      idleMoment("shiver", now);
+    } else if (!fair && now > hare.nextActAt) {
+      hare.nextActAt = now + actGap();
     }
   }
 }
@@ -569,6 +588,11 @@ function drawEyes(pen, eyes, left, top, width, height) {
   }
 }
 
+// Whether a pose's video can be shown now (loaded, and not the lite look)
+function moveFrameReady(pose) {
+  return !wall.lite && Boolean(sheetFor(pose));
+}
+
 // Which frame of a pose's video to show now: the stride he's on while walking, or how far a playing video has got;
 // -1 for the still picture (no video, not playing, or played to its end)
 function moveFrame(pose, now) {
@@ -579,11 +603,17 @@ function moveFrame(pose, now) {
     return -1;
   }
 
-  // Walking strides follow how far he's gone; a playing video follows the clock
+  const rate = move.rate || MOVE_FPS;
+
+  // Walking strides follow how far he's gone; a looping pose goes back and forth from when it began; a playing video
+  // follows the clock
   if (move.walk) {
     return hare.stride;
+  } else if (LOOPING.includes(pose) && move.frames > 1) {
+    const step = Math.floor(Math.max(0, now - hare.poseAt) / 1000 * rate) % (move.frames * 2 - 2);
+    return step < move.frames ? step : move.frames * 2 - 2 - step;
   } else if (hare.play && hare.play.pose === pose) {
-    const played = Math.floor((now - hare.play.start) / 1000 * MOVE_FPS);
+    const played = Math.floor((now - hare.play.start) / 1000 * rate);
     return played < move.frames ? played : -1;
   }
   return -1;
@@ -607,14 +637,23 @@ function drawPose(pen, pose, alpha, now) {
     const height = move.units[1] * scale;
     const left = -move.feet[0] * width;
     const top = -move.feet[1] * height;
+
+    // Sitting on the rim (placed by his seat): his lower legs are in the pool, so only down to his knees shows
+    if (pose.endsWith("sit")) {
+      pen.translate(0, -height * ON_THE_RIM);
+      pen.beginPath();
+      pen.rect(left, top, width, -top + height * IN_THE_POOL);
+      pen.clip();
+    }
     pen.drawImage(sheets[pose], (frameNumber % move.across) * cellWidth, Math.floor(frameNumber / move.across) *
       cellHeight, cellWidth, cellHeight, left, top, width, height);
     drawEyes(pen, move.eyes[frameNumber] || [], left, top, width, height);
     pen.restore();
     return;
   }
-  const image = images[pose];
-  const info = POSES.poses[pose];
+  const still = POSES.poses[pose] ? pose : moves[pose] && moves[pose].still;
+  const image = images[still];
+  const info = POSES.poses[still];
 
   // The still picture has to have loaded
   if (!image || !image.complete || !info) {

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from PIL import Image
-SPENDING_CAP = 35.00  # dollars, shared with make_wall_scenes.py through the same ledger (raised to 30, then 35 for video)
+SPENDING_CAP = 45.00  # dollars, shared with make_wall_scenes.py through the same ledger (raised to 30, 35, then 45)
 GUESS_PER_SECOND = 0.07  # 720p video, as Google's model page puts it; check AI Studio's usage page for the real one
 MODEL = "gemini-omni-1.2-flash"  # the model the office's clips were made with
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -62,6 +62,24 @@ ACTIONS = {  # what the hare does in each kind of clip, calm and small since he'
                  "a little, blinks once and gives a small nod. " + PLANTED,
     "thinking": "stands thinking with his hand at his chin: he breathes slowly, his eyes drift up and to the side, his "
                 "ears twitch and his finger taps his chin once or twice. " + PLANTED,
+    "ears": "stands relaxed and plays with his ears: one long ear flops down and he flicks it back up, then both ears "
+            "swivel around and twitch, and he blinks. " + PLANTED,
+    "stretch": "stands and has a big lazy stretch: he raises both arms high over his head and gives a wide, slow yawn, "
+               "then lowers his arms back exactly as they were and closes his mouth. His feet stay planted exactly "
+               "where they are. ",
+    "bounce": "stands carefree, rocking gently up onto his toes and back down onto his heels a few times in an easy "
+              "rhythm, whistling softly through pursed lips, his ears bobbing a little. His feet stay in the same "
+              "place. ",
+    "around": "stands looking around, curious: he slowly turns his head to look off to one side, then across to the "
+              "other side, his ears turning with his gaze, blinks, and turns his head back to the front. " + PLANTED,
+    "sky": "stands looking up at the sky: he tips his head back and gazes up, raising one hand to shade his eyes, his "
+           "ears tilting back, then he lowers his hand and looks ahead again. " + PLANTED,
+    "shiver": "stands shivering in the cold: he hunches his shoulders, takes his hands out of his coat pockets, rubs "
+              "them together quickly and blows into them, shivers, then puts them back in his pockets. His feet stay "
+              "planted exactly where they are. ",
+    "sit": "sits on the white ledge, awake and relaxed: he swings his dangling feet gently back and forth, breathes "
+           "slowly, blinks, his ears twitch and he glances around. His mouth stays closed, and the ledge stays "
+           "completely still. ",
     "dozing": "sits dozing on the white ledge with his eyes closed: he breathes slowly and deeply, his head sinks a "
               "little and comes back, and a long ear twitches in his sleep. His eyes and mouth stay closed, and the "
               "ledge stays completely still. "
@@ -98,6 +116,13 @@ JOHN = [  # every hare clip: its name, the picture it starts from, his outfit an
     ("hare-dozing-snow", "hare-dozing-snow.png", "snow", "dozing"),
     ("hare-dozing-fog", "hare-dozing-fog.png", "fog", "dozing")
 ]
+IDLE_MOVES = ["ears", "stretch", "bounce", "around", "sky"]  # Round 16: his idle moves, in his suit and sunglasses
+IDLE_CLIPS = [f"hare-{dress}{move}" for move in IDLE_MOVES for dress in ["", "sun-"]] + [
+    "hare-snow-shiver", "hare-sit", "hare-sun-sit"]
+JOHN += [(f"hare-{dress}{move}", "hare-sunglasses.png" if dress else "hare.png", dress.strip("-"), move)
+         for move in IDLE_MOVES for dress in ["", "sun-"]]
+JOHN += [("hare-snow-shiver", "hare-snow.png", "snow", "shiver"), ("hare-sit", "hare-sit.png", "", "sit"),
+         ("hare-sun-sit", "hare-sun-sit.png", "sun", "sit")]
 CLIPS = {  # each clip: the picture it starts from (and ends on), how it's framed, and what moves in it
     "scene": ("rooftop-3d-1-midday-partly.png", "wall",
               "Only the sky moves: the big soft white clouds slowly billow and roll in place, their shapes shifting a "
@@ -258,14 +283,16 @@ def main():
     loop = "noloop" not in sys.argv[2:]
     wanted = {name: [name] for name in CLIPS}
     waiting = [name for name, *_ in JOHN if not (VIDEO_FOLDER / f"wall-{name}-1.mp4").exists()]
-    wanted.update({"tests": ["scene", "hare-idle", "hare-walk"], "john": waiting, "plan": waiting})
+    idle_waiting = [name for name in IDLE_CLIPS if not (VIDEO_FOLDER / f"wall-{name}-1.mp4").exists()]
+    wanted.update({"tests": ["scene", "hare-idle", "hare-walk"], "john": waiting, "plan": idle_waiting,
+                   "idle": idle_waiting})
     ledger = load_ledger()
 
     # Unknown modes get the list
     if mode not in wanted and mode != "models":
-        print(f"Modes: plan (says what john would make; no key needed), models (lists video models), "
-              f"{', '.join(CLIPS)}, tests (the three test clips), john (every hare clip not made yet). Add noloop to "
-              "let a clip end in a different pose.")
+        print(f"Modes: plan (says what idle would make; no key needed), models (lists video models), "
+              f"{', '.join(CLIPS)}, tests (the three test clips), john (every hare clip not made yet), idle (his idle "
+              "moves not made yet). Add noloop to let a clip end in a different pose.")
         sys.exit(1)
 
     # The plan needs no key and makes nothing

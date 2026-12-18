@@ -18,7 +18,8 @@ WALK_FRAMES = 12  # frames in one stride cycle
 EYE_PIXELS = 20  # fewer eye-coloured pixels than this in a frame means his eyes aren't seen
 HEAD_BOX = (70, 45)  # half the width and height of the patch around his eyes that's followed, in a clip's pixels
 HEAD_REACH = 30  # how far his head is looked for each way from where it was in the frame before
-# Each clip: the still pose it belongs to (whose size it takes), and whether it's a walk
+# Each clip: the still pose it belongs to (whose size it takes), whether it's a walk, and the move's own name when it
+# isn't the pose's (an idle move that starts and ends on his resting pose)
 CLIPS = {
     "hare-idle-1": ("stand", False), "hare-sunglasses-1": ("sunglasses", False), "hare-umbrella-1": ("umbrella", False),
     "hare-watch-1": ("watch", False), "hare-look-1": ("look", False), "hare-sun-watch-1": ("sun-watch", False),
@@ -27,8 +28,20 @@ CLIPS = {
     "hare-sun-thinking-1": ("sun-thinking", False), "hare-umbrella-listening-1": ("umbrella-listening", False),
     "hare-snow-thinking-1": ("snow-thinking", False), "hare-dozing-1": ("dozing", False),
     "hare-dozing-umbrella-1": ("dozing-umbrella", False), "hare-walk-1": ("cycle", True),
-    "hare-sun-walk-1": ("sun-cycle", True)
+    "hare-sun-walk-1": ("sun-cycle", True), "hare-snow-shiver-1": ("snow", False, "snow-shiver"),
+    "hare-sit-1": ("sit", False), "hare-sun-sit-1": ("sun-sit", False)
 }
+IDLE_MOVES = ["ears", "stretch", "bounce", "around", "sky"]  # his idle moves, each in his suit and his sunglasses
+
+# Add the idle moves, each sized by the resting pose it starts and ends on
+for idle_move in IDLE_MOVES:
+    CLIPS[f"hare-{idle_move}-1"] = ("stand", False, idle_move)
+    CLIPS[f"hare-sun-{idle_move}-1"] = ("sunglasses", False, f"sun-{idle_move}")
+SITTING = ("dozing", "sit", "sun-sit")  # poses where he sits on a pale ledge, which is cut away with the white
+# The sitting-up poses have no still on the wall (only their video), so their size and eyes are here, measured from
+# their pictures; he's placed by his seat (where his hands rest on the ledge), so his legs hang over the pool's edge
+SEATED = {"sit": {"w": 97, "h": 235, "eyes": [[0.412, 0.241], [0.594, 0.243]]},
+          "sun-sit": {"w": 97, "h": 235, "eyes": [[0.416, 0.251], [0.581, 0.251]]}}
 
 # Every frame of a clip, cropped to where he can be
 def read_frames(clip):
@@ -46,8 +59,8 @@ def read_frames(clip):
     return frames
 
 # How see-through each pixel is (0 background, 255 him): white reached from the edges is background, then only his
-# own shape is kept; white gaps inside him go too, and when dozing the pale ledge he sits on
-def cut_mask(frame, dozing):
+# own shape is kept; white gaps inside him go too, and when sitting the pale ledge he sits on (upright: sitting up)
+def cut_mask(frame, dozing, upright=False):
     lowest = frame.min(axis=2).astype(int)
     spread = frame.max(axis=2).astype(int) - lowest
     whiteish = ((lowest > 228) & (spread < 18)).astype(np.uint8)
@@ -73,7 +86,26 @@ def cut_mask(frame, dozing):
         top, bottom = ys.min(), ys.max()
         lower = np.zeros_like(mask)
         lower[int(top + (bottom - top) * 0.55):] = True
-        mask &= ~(lower & (spread < 14) & (frame.max(axis=2) > 200))
+        brightest = 182 if upright else 200  # sitting up, its shaded front reaches darker greys
+        mask &= ~(lower & (spread < 14) & (frame.max(axis=2) > brightest))
+
+    # Sitting up: the holes that left in his trousers' highlights close again, and only his own shape is kept
+    if upright and len(ys):
+        mask = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)) > 0
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+        mask = labels == 1 + stats[1:, cv2.CC_STAT_AREA].argmax()
+
+    # Standing: a pale grey smear of floor or snow by his feet goes (his feet are brown fur, his coat is dark)
+    if not dozing and len(ys):
+        top, bottom = ys.min(), ys.max()
+        feet = np.zeros_like(mask)
+        feet[int(bottom - (bottom - top) * 0.1):] = True
+        mask &= ~(feet & (spread < 22) & (frame.max(axis=2) > 200))
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+
+        # Only his own shape is kept: bits of the smear cut off from him go too
+        if count > 2:
+            mask = labels == 1 + stats[1:, cv2.CC_STAT_AREA].argmax()
     mask = cv2.erode(mask.astype(np.uint8) * 255, np.ones((3, 3), np.uint8))
     return cv2.GaussianBlur(mask, (0, 0), 1.2)
 
@@ -166,11 +198,13 @@ def shrink(frame, mask, size):
 
 # Cut one clip at a frame rate: save its sheet and return its numbers for the wall
 def cut_clip(clip, rate, poses):
-    pose, walking = CLIPS[clip]
+    take = clip if clip in CLIPS else clip.rsplit("-", 1)[0] + "-1"  # a later take is cut like the first
+    pose, walking, *own_name = CLIPS[take]
+    name = own_name[0] if own_name else pose
     frames = read_frames(clip)
-    dozing = pose.startswith("dozing")
-    every = range(len(frames)) if walking else range(0, len(frames), 2 if rate == 12 else 3)
-    masks = {number: cut_mask(frames[number], dozing) for number in every}  # only the frames that can be picked
+    dozing = pose.startswith(SITTING)
+    every = range(len(frames)) if walking else range(0, len(frames), {12: 2, 24: 1}.get(rate, 3))
+    masks = {number: cut_mask(frames[number], dozing, pose in SEATED) for number in every}  # only the frames that can be picked
 
     # A walk plays one stride cycle; anything else the whole clip at the rate
     if walking:
@@ -194,6 +228,13 @@ def cut_clip(clip, rate, poses):
         scale = units_tall / (start_box[3] - start_box[1])
         feet_x = (start_box[0] + start_box[2]) / 2
     feet_y = np.median(boxes[:, 3]) if walking else start_box[3]
+
+    # Sitting up: placed by his seat, the widest row of his middle (his hands out on the ledge)
+    if pose in SEATED:
+        widths = (masks[picks[0]] > 128).sum(axis=1)
+        tall = start_box[3] - start_box[1]
+        middle = slice(start_box[1] + tall * 2 // 5, start_box[1] + tall * 3 // 4)
+        feet_y = middle.start + int(widths[middle].argmax())
     size = (max(1, round((right - left) * scale * SHEET_SCALE)), max(1, round((bottom - top) * scale * SHEET_SCALE)))
     rows = -(-len(picks) // ACROSS)
     sheet = Image.new("RGBA", (size[0] * ACROSS, size[1] * rows))
@@ -228,20 +269,25 @@ def cut_clip(clip, rate, poses):
         eyes_by_frame = []
     folder = OUT / f"{rate}fps"
     folder.mkdir(parents=True, exist_ok=True)
-    sheet.save(folder / f"john-{pose}.webp", quality=88, method=6)
-    print(f"  {clip} -> john-{pose}: {len(picks)} frames of {size[0]}x{size[1]} (frames {first}-{last}), "
+    sheet.save(folder / f"john-{name}.webp", quality=88, method=6)
+    print(f"  {clip} -> john-{name}: {len(picks)} frames of {size[0]}x{size[1]} (frames {first}-{last}), "
           f"eyes seen in {found}")
-    return pose, {"frames": len(picks), "across": ACROSS, "cell": list(size),
-                  "units": [round((right - left) * scale, 1), round((bottom - top) * scale, 1)],
-                  "feet": [round((feet_x - left) / (right - left), 3), round((feet_y - top) / (bottom - top), 3)],
-                  "eyes": eyes_by_frame, "walk": walking}
+    info = {"frames": len(picks), "across": ACROSS, "cell": list(size),
+            "units": [round((right - left) * scale, 1), round((bottom - top) * scale, 1)],
+            "feet": [round((feet_x - left) / (right - left), 3), round((feet_y - top) / (bottom - top), 3)],
+            "eyes": eyes_by_frame, "walk": walking, "rate": rate}
+
+    # An idle move of its own shows its resting pose's still picture once it has played
+    if name != pose:
+        info["still"] = pose
+    return name, info
 
 # Cut every clip (or the ones named) at the frame rate asked for (12 by default) and save their numbers
 def main():
     rate = int(sys.argv[1]) if len(sys.argv) > 1 else 12
     wanted = sys.argv[2:] or list(CLIPS)
     table = SCENE_JS.read_text(encoding="utf-8").split("const POSES = {standing: 230, poses: ")[1]
-    poses = json.loads(table.split("}};")[0] + "}")
+    poses = {**json.loads(table.split("}};")[0] + "}"), **SEATED}
     numbers_file = OUT / f"{rate}fps" / "john-moves.json"
     numbers = json.loads(numbers_file.read_text()) if numbers_file.exists() else {}
     print(f"Cutting at {rate} frames a second:")

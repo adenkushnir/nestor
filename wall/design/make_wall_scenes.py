@@ -4,7 +4,7 @@ import json
 import os
 import sys
 from pathlib import Path
-SPENDING_CAP = 35.00  # dollars, across every run (raised to 15 for the hare's poses, then 20, then 30 and 35 for video)
+SPENDING_CAP = 45.00  # dollars, across every run (raised to 15 for the hare's poses, then 20, 30, 35 for video, 45)
 GUESS_PER_PICTURE = 0.15  # Google doesn't report a price; check AI Studio's usage page for the real one
 MODEL = "gemini-nano-banana-2.1"
 ASPECT = "3:2"  # cropped to the screen's 5:3 later
@@ -197,6 +197,11 @@ SUN_CYCLE_PROMPT = (
     "every frame, the same sunglasses each time, with his eyes glowing soft aqua like LEDs behind them. Plain flat pure "
     "white background, no text."
 )
+SIT_POSES = {  # Round 16: he sits on the pool's rim now and then, awake, edited from his standing pose
+    "sit": ("stand", "he now sits on a low white ledge, upright, awake and relaxed, his hands resting on the ledge beside "
+            "him and his feet dangling down in front of it", "soft aqua"),
+    "sun-sit": ("sit", SUNGLASSES, "soft aqua")
+}
 OUTFIT_PROMPT = (
     "Edit this picture. Keep exactly the same character and everything he wears and holds: the same hare, the same "
     "light grey suit, shirt and tie, any coat, scarf, umbrella or sunglasses he has, the same face, fur, ears, "
@@ -348,6 +353,18 @@ def run_trench(ledger):
             continue
         make_one(ledger, f"hare-{pose}", OUTFIT_PROMPT.format(change=change, eyes=eyes), source_path, "2:3")
 
+# His sitting poses, in order, so the sunglasses one is edited from the plain one
+def run_sit(ledger):
+    # Every sitting pose
+    for pose, (source, change, eyes) in SIT_POSES.items():
+        source_path = OUT_FOLDER / (HARE if source == "stand" else f"hare-{source}.png")
+
+        # The source pose has to exist (the one before may have failed)
+        if not source_path.exists():
+            print(f"  Skipped hare-{pose}: {source_path.name} isn't there yet")
+            continue
+        make_one(ledger, f"hare-{pose}", OUTFIT_PROMPT.format(change=change, eyes=eyes), source_path, "2:3")
+
 # A whole walk cycle in one wide picture, so the strides belong together, TRIES times
 def run_walk_cycle(ledger):
     # Every try
@@ -402,9 +419,11 @@ def main():
         run_sun_cycle(ledger)
     elif mode == "watch":
         run_watch(ledger)
+    elif mode == "sit":
+        run_sit(ledger)
     else:
         print("Modes: styles, spot, relight, weather, characters, poses, outfits, trench, walkcycle, round10, round11, "
-              "watch")
+              "watch, sit")
         sys.exit(1)
     print(f"Done. Spent about ${ledger['spent']:.2f} of ${SPENDING_CAP:.2f}. Pictures are in {OUT_FOLDER}")
 main()
