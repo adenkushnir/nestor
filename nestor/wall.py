@@ -10,6 +10,7 @@ from nestor import journeys
 from nestor import reminders
 from nestor import spotify
 from nestor import trains
+from nestor import trip_watch
 from nestor import wall_cards
 from nestor import wall_live
 from nestor import weather
@@ -26,6 +27,7 @@ CHIP_TEMP_PATH = "/sys/class/thermal/thermal_zone0/temp"  # The board's chip tem
 BOARD_ROWS = 6  # Trains each way on the Trains screen
 EARLIER_TRAINS = 2  # Earlier trains named under your train on the trip screen
 LIST_ROWS = 3  # Items each Lists column shows before it's opened
+TRIP_SOON_DAYS = 2  # A trip starting this soon shows its next thing to do on the Trips list
 # A men's foil event's stages, and words in Datebook's stage line that say which one it's at (checked in this order)
 FOIL_STAGES = ("Pools", "Table of 64", "Table of 32", "Table of 16", "Quarterfinals", "Semifinals", "Final")
 STAGE_WORDS = (("pool", 0), ("64", 1), ("32", 2), ("16", 3), ("quarter", 4), ("of 8", 4), ("semi", 5), ("of 4", 5),
@@ -149,6 +151,19 @@ def next_card(event, now, board_rows):
     return {"time": time, "ampm": ampm, "soon": "time to go" if urgent else countdown(now, start), "urgent": urgent,
             "title": event.get("title") or "", "place": event.get("place") or "", "leave": leave,
             "bring": event.get("bring") or "", "statuses": travel_statuses(event, board_rows)}
+
+# The Next card on a trip day: the usual card with the trip's chip ("Chicago trip · day 1 of 4") and its id (a tap
+# opens the whole trip), and for a flight or a train ride the ticket that takes its place
+def trip_next_card(event, trips, now, board_rows, changes=None):
+    card = next_card(event, now, board_rows)
+    trip = event_trip(event, trips)
+    card["ticket"] = ticket(event, board_rows, changes)
+
+    # Only a trip's plan names its trip
+    if trip:
+        card["trip_id"] = str(trip.get("id") or "")
+        card["chip"] = trip_chip(trip, now.date())
+    return card
 
 # Later today: what's left of today after the next event, in time order (timed events, all-day events, reminders, and
 # bills and assignments due today)
@@ -455,11 +470,7 @@ def lists_screen(lists, now, snapshot=None):
                 rows.append((due, list_row(item.get("title") or "", item.get("class") or "", value, day, today,
                                            item, kind)))
             elif kind == "trips":
-                end = read_moment(item.get("end"))
-                dates = f"{day_text(day)} – {day_text(end.date())}" if day and end and end.date() != day else \
-                    (day_text(day) if day else "")
-                plans = " · ".join(plan.get("title") or "" for plan in item.get("plans") or [])
-                rows.append((due, list_row(item.get("title") or "", dates, plans, day, today)))
+                rows.append((due, trip_row(item, (snapshot or {}).get("events") or [], now)))
             else:
                 carrier = item.get("carrier") or ""
                 carrier = carrier if len(carrier) <= 4 else carrier.title()  # UPS stays, AMAZON reads Amazon
@@ -470,6 +481,272 @@ def lists_screen(lists, now, snapshot=None):
         columns.append({"key": kind, "name": name, "count": len(items), "rows": items, "shown": items[:LIST_ROWS],
                         "more": len(items) - LIST_ROWS if len(items) > LIST_ROWS else 0})
     return {"columns": columns}
+
+# A trip's first and last day (None, None when it has no dates)
+def trip_span(trip):
+    first = read_moment(trip.get("start"))
+    last = read_moment(trip.get("end")) or first
+    return (first.date(), max(first, last).date()) if first else (None, None)
+
+# A trip's dates as its card writes them: "Sat Dec 20 – Tue Dec 23", or one day alone
+def trip_dates(first, last):
+    # A day as "Sat Dec 20"
+    def name(day):
+        return f"{day.strftime('%a %b')} {day.day}"
+
+    # One day, or from and to
+    if not first:
+        return ""
+    elif first == last:
+        return name(first)
+    return f"{name(first)} – {name(last)}"
+
+# How many nights a trip lasts: "3 nights", "1 night", or "" for a day trip
+def trip_nights(first, last):
+    nights = (last - first).days if first and last else 0
+    return f"{nights} night{'' if nights == 1 else 's'}" if nights else ""
+
+# "Chicago trip · day 1 of 4" on a day of the trip ("" on any other day)
+def trip_chip(trip, day):
+    first, last = trip_span(trip)
+
+    # Only while the trip is on
+    if not first or not first <= day <= last:
+        return ""
+    return f"{trip.get('title') or 'Your'} trip · day {(day - first).days + 1} of {(last - first).days + 1}"
+
+# Return True if a calendar event is a trip plan: its calendar event by id, else the same title and start minute
+def same_plan(plan, event):
+    event_id = str(plan.get("event_id") or "0")
+
+    # By id when Datebook knows the plan's calendar event
+    if event_id != "0" and str(event.get("id") or "").startswith(f"{event_id}-"):
+        return True
+    start = str(plan.get("start") or "")[:16]
+    title = str(plan.get("title") or "").strip().lower()
+    return bool(start and title and str(event.get("start") or "")[:16] == start and
+                str(event.get("title") or "").strip().lower() == title)
+
+# A trip plan's calendar event among the snapshot's (None when it isn't there, like past the next 14 days)
+def plan_event(plan, events):
+    return next((event for event in events if same_plan(plan, event)), None)
+
+# The trip an event is part of (None when it's no trip's)
+def event_trip(event, trips):
+    return next((trip for trip in trips if any(same_plan(plan, event) for plan in trip.get("plans") or [])), None)
+
+# One pill per booking on the Trips list: its kind and a few words, like "UA1525 · Sat 7:05 AM" or the hotel's name
+def booking_pill(plan):
+    start = read_moment(plan.get("start"))
+    kind = plan.get("kind") or "plan"
+    when = f"{start.strftime('%a')} {clock_text(start)}" if start and len(str(plan.get("start"))) > 10 else ""
+    name = (plan.get("flight") or plan.get("title") or "") if kind == "flight" else plan.get("title") or ""
+    return {"kind": kind, "text": name if kind == "hotel" else " · ".join(part for part in (name, when) if part)}
+
+# What to do next for a trip that's close: the leave line of its first plan still to come ("" when there's none)
+def trip_next(trip, events, now):
+    first, last = trip_span(trip)
+
+    # Only trips starting within 2 days (or on now)
+    if not first or (first - now.date()).days > TRIP_SOON_DAYS:
+        return ""
+
+    # The first plan still to come with a leave time or a way there
+    for plan in sorted(trip.get("plans") or [], key=lambda item: str(item.get("start") or "")):
+        start = read_moment(plan.get("start"))
+        event = plan_event(plan, events) or {}
+        leave_by = read_moment(event.get("leave_by"))
+
+        # Past plans are done; the next one says when to leave, else how you get there
+        if not start or start < now:
+            continue
+        elif leave_by and leave_by > now:
+            travel = event.get("travel") or plan.get("travel") or ""
+            return f"Leave {clock_text(leave_by)}" + (f" · {travel}" if travel else "")
+        elif plan.get("travel"):
+            return plan["travel"]
+    return ""
+
+# A trip's row on the Trips list: city, dates and how far off, a pill per booking, how many nights and what to do next
+# when it's close (tapped, it opens the trip's card)
+def trip_row(trip, events, now):
+    first, last = trip_span(trip)
+    plans = sorted(trip.get("plans") or [], key=lambda item: str(item.get("start") or ""))
+    row = list_row(trip.get("title") or "", trip_dates(first, last), "", first, now.date(), trip, "trips")
+    chip = trip_chip(trip, now.date())
+    return dict(row, when=chip.split(" · ")[-1].capitalize() if chip else row["when"], trip=str(trip.get("id") or ""),
+                bookings=[booking_pill(plan) for plan in plans], nights=trip_nights(first, last),
+                next=trip_next(trip, events, now))
+
+# A day's label on the trip card: "Sat Dec 20", with " · today" or " · tomorrow"
+def trip_day_label(day, today):
+    near = {0: " · today", 1: " · tomorrow"}.get((day - today).days, "")
+    return f"{day.strftime('%a %b')} {day.day}{near}"
+
+# The steps of one trip plan, as (moment, step) pairs: a plan with its calendar event's leave time, train or flight
+# gets the trip screen's steps; otherwise a flight departs, a hotel checks in (and out on its last day), and anything
+# else happens at its time
+def plan_steps(plan, events, board, now):
+    start = read_moment(plan.get("start"))
+
+    # Plans without a time aren't steps
+    if not start:
+        return []
+    timed = len(str(plan.get("start"))) > 10
+    clock = clock_text(start) if timed else ""
+    event = plan_event(plan, events)
+    kind = plan.get("kind") or "plan"
+
+    # The calendar event knows the whole way there (the live board only counts today)
+    if event and not event.get("all_day") and (event.get("leave_by") or event.get("flight") or event.get("journey")):
+        screen = trip_screen(event, board if start.date() == now.date() else [], now)
+        return [(start, step) for step in screen["steps"]]
+    elif kind == "flight":
+        to = plan.get("to_city") or plan.get("to_code") or ""
+        under = f"from {plan['from_code']}" if plan.get("from_code") else plan.get("place") or ""
+        return [(start, trip_step(clock, f"{plan.get('flight') or 'Flight'}" + (f" to {to}" if to else ""), under,
+                                  "plane"))]
+    elif kind == "hotel":
+        steps = [(start, trip_step(clock, "Check in", plan.get("title") or "", "hotel"))]
+        end = read_moment(plan.get("end"))
+
+        # Checking out on another day
+        if end and end.date() > start.date():
+            steps.append((end, trip_step(clock_text(end) if len(str(plan.get("end"))) > 10 else "", "Check out",
+                                         plan.get("title") or "", "hotel")))
+        return steps
+    return [(start, trip_step(clock, plan.get("title") or "", plan.get("travel") or plan.get("place") or "",
+                              "train" if kind == "train" else "goal"))]
+
+# The trip card for a whole trip (tap a trip on the Trips list, the Next card on a trip day, John, the phone): the
+# city, dates, nights and how far off, the next flight's status (a gate change in orange), the booking codes and the
+# next leave line on the blue card, and every day's steps with the next one lit (orange when it's time to go)
+def whole_trip(trip, events, board, now, changes=None):
+    first, last = trip_span(trip)
+    plans = sorted(trip.get("plans") or [], key=lambda item: str(item.get("start") or ""))
+    timeline = []
+    leave_found = False
+    urgent = False
+    status = None
+    leave = ""
+
+    # Each plan's steps, the leave line of the next plan
+    for plan in plans:
+        steps = plan_steps(plan, events, board, now)
+        event = plan_event(plan, events) or {}
+        start = read_moment(plan.get("start"))
+        leave_by = read_moment(event.get("leave_by"))
+        coming = bool(start and start > now)
+
+        # The first plan still to come: when to leave for it
+        if coming and not leave_found and steps:
+            leave_found = True
+            urgent = bool(leave_by and leave_by <= now)
+
+            # Its leave time
+            if leave_by:
+                travel = event.get("travel") or ""
+                leave = ("Leave now" if urgent else f"Leave {clock_text(leave_by)}") + (f" · {travel}" if travel
+                                                                                          else "")
+
+        # The next flight's status pill (a gate change says so, in orange)
+        if coming and status is None and (event.get("flight") or {}).get("text"):
+            status = flight_pill(event, changes)
+
+        # Steps already over look done
+        for moment, step in steps:
+            timeline.append((moment, len(timeline), dict(step, past=not coming and moment < now)))
+    timeline.sort(key=lambda item: (item[0], item[1]))
+    upcoming = next((index for index, item in enumerate(timeline) if item[0] > now), None)
+
+    # The next step is lit (orange once it's time to leave)
+    if upcoming is not None:
+        timeline[upcoming] = timeline[upcoming][:2] + (dict(timeline[upcoming][2], lit="go" if urgent else "lit"),)
+    days = []
+
+    # Group the steps by day
+    for moment, order, step in timeline:
+        label = trip_day_label(moment.date(), now.date())
+
+        # A new day starts a new group
+        if not days or days[-1]["day"] != label:
+            days.append({"day": label, "steps": []})
+        days[-1]["steps"].append(step)
+    codes = []
+
+    # Each booking code once, named by its flight or the plan's first words
+    for plan in plans:
+        code = str(plan.get("confirmation") or "").strip()
+
+        # Only codes not named already
+        if code and not any(code in line for line in codes):
+            name = plan.get("flight") or " ".join(str(plan.get("title") or "").split()[:2])
+            codes.append(f"{name} {code}".strip())
+    chip = trip_chip(trip, now.date())
+    away = chip.split(" · ")[-1].capitalize() if chip else days_off(first, now.date()) if first else ""
+    return {"id": str(trip.get("id") or ""), "title": trip.get("title") or "", "dates": trip_dates(first, last),
+            "nights": trip_nights(first, last), "away": away, "status": status, "codes": codes, "leave": leave,
+            "urgent": urgent, "days": days}
+
+# A flight's pill: its status words with the gate, or the gate change in orange ("Gate C71 → C74"); None without a
+# status
+def flight_pill(event, changes=None):
+    flight = event.get("flight") or {}
+
+    # No status, no pill
+    if not flight.get("text"):
+        return None
+    change = (changes or {}).get(flight_key(event)) or {}
+    words = str(flight["text"]).split(" · ")[0]
+    gate = f"Gate {flight['gate']}" if flight.get("gate") else f"Terminal {flight['terminal']}" if \
+        flight.get("terminal") else ""
+
+    # A changed gate says where it was
+    if change.get("gate_was") and flight.get("gate"):
+        return {"text": f"{flight.get('number') or 'Flight'} · Gate {change['gate_was']} → {flight['gate']}",
+                "late": True}
+    return {"text": " · ".join(part for part in (flight.get("number") or "", words, gate) if part),
+            "late": bool(flight.get("late"))}
+
+# The key the trip watcher keeps a flight's last gate and delay under: its number and departure day
+def flight_key(event):
+    flight = event.get("flight") or {}
+    return f"{flight.get('number') or event.get('title') or ''}|{str(flight.get('departs') or event.get('start'))[:10]}"
+
+# The Next card as a ticket, for a flight or a train ride: from and to big with the times, the trip's chip, and the
+# flight's and train's status pills side by side (None for anything else, which keeps the usual card)
+def ticket(event, board_rows, changes=None):
+    flight = event.get("flight") or {}
+    train = event.get("train") or {}
+    start = read_moment(event.get("start"))
+    pills = []
+
+    # A flight from airport to airport, a train from station to station
+    if flight.get("from_code") and flight.get("to_code"):
+        departs = read_moment(flight.get("departs")) or start
+        lands = read_moment(flight.get("lands"))
+        ends = (flight["from_code"], clock_text(departs), flight["to_code"], clock_text(lands) if lands else "")
+        pill = flight_pill(event, changes)
+
+        # The flight's own pill first
+        if pill:
+            pills.append(pill)
+    elif train.get("departs") and train.get("from") and train.get("to"):
+        ends = (short_station(train["from"]), clock_of(train["departs"]), short_station(train["to"]),
+                clock_of(train.get("arrives")))
+    else:
+        return None
+    line = train_status(event, board_rows)
+
+    # The train's line next to it
+    if line:
+        pills.append({"text": line["text"], "late": line["late"]})
+    return {"from": ends[0], "departs": ends[1], "to": ends[2], "lands": ends[3],
+            "kind": "flight" if flight.get("from_code") else "train", "pills": pills}
+
+# A station's name as short as a ticket needs it: "New York Penn Station" → "New York Penn"
+def short_station(name):
+    return str(name or "").replace(" Station", "").strip()
 
 # One train on the Trains screen: time, track and state (board_row), where it ends and when, whether it's a train
 # picked for one of your plans, and its stops for tapping
@@ -677,6 +954,8 @@ class Wall:
         rows = train_rows(board, trip[1], left, now) if trip[1] else []
         event = next_event(snapshot.get("events") or [], now)
         picked = {(item.get("train") or {}).get("departs") for item in snapshot.get("events") or []} - {None}
+        trips = [trip for trip in (snapshot.get("lists") or {}).get("trips") or [] if isinstance(trip, dict)]
+        changes = trip_watch.changes()
         music = spotify.music.now if spotify.music else None
         nestor_reminders = reminders.todays_reminders(now.date())
         return {
@@ -688,7 +967,7 @@ class Wall:
                                      "as_of": forecast.get("as_of")},
             "weather_problem": weather_problem,
             "datebook": snapshot["connected"],
-            "next": next_card(event, now, rows) if event else None,
+            "next": trip_next_card(event, trips, now, rows, changes) if event else None,
             "later": later_today(snapshot, now, event, nestor_reminders),
             "counts": list_counts(snapshot.get("lists")),
             "updated": updated_line(snapshot, now),
@@ -701,6 +980,8 @@ class Wall:
                     "fencing": foil_screen(snapshot.get("fencing"), now),
                     "trip": trip_screen(event, board, now),
                     "lists": lists_screen(snapshot.get("lists"), now, snapshot),
+                    "trips": {str(trip.get("id") or ""): whole_trip(trip, snapshot.get("events") or [], board, now,
+                                                                     changes) for trip in trips},
                     "trains": trains_screen(screen_board, screen_trip, screen_names, picked, now, flipped) if trip[0]
                     and trip[1] and self.rail else None,
                     "week_next": next_week_screen(snapshot, now),

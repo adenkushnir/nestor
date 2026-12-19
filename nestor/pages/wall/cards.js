@@ -15,13 +15,15 @@ let toastUntil = 0;
 const BIG_SECONDS = 30;  // A bigger screen closes by itself after this long
 const BIG_TITLES = {cards: "Cards", days: "Your week", weather: "Weather · next 12 hours",
   fencing: "Men's foil this week",
-  trip: "Your trip", lists: "Lists", trains: "Trains", playing: "Now playing", journey: "Planned by John"};
+  trip: "Your trip", lists: "Lists", trains: "Trains", playing: "Now playing", journey: "Planned by John",
+  tripcard: "Trip"};
 const BIG_VIEWS = {week: "days", weather: "weather", fencing: "fencing", trip: "trip", lists: "lists",
   trains: "trains", playing: "playing", journey: "journey"};  // John's names for the screens
 const JOURNEY_SECONDS = 60;  // John's journey stays open longer, and on while he's talking
 const FLIPS = {days: ["lists", "Lists ›"], lists: ["days", "‹ Week"]};  // Your week and Lists switch with one button
-const big = {open: null, closesAt: 0, list: "", train: "", weekAhead: false};  // list: the Lists column opened; train:
-// the stops shown; weekAhead: next week on the Week screen
+// The bigger screen: which is open and when it closes; list: the Lists column opened; train: the stops shown; weekAhead:
+// next week on the Week screen; tripId: the trip whose card is open; tripBack: opened from the Trips list ("‹ Trips")
+const big = {open: null, closesAt: 0, list: "", train: "", weekAhead: false, tripId: "", tripBack: false};
 let autoOpened = "";  // The Next card whose trip screen opened by itself at leave time
 let bigSeen = null;  // The last bigger-screen request from John that was acted on
 let commandSeen = null;  // The last command from John that was acted on
@@ -456,7 +458,9 @@ function holdDone() {
   big.closesAt = Math.max(big.closesAt, Date.now() + BIG_SECONDS * 1000);  // the screen stays while it asks
   renderBig();
 }
-
+
+
+
 // Where the rail's cards, the clock and the Next card are now (for Claude Desktop's previews of slot cards)
 function wallLayout() {
   const screen = document.getElementById("screen").getBoundingClientRect();
@@ -518,10 +522,35 @@ function nextCard(next) {
   const place = next.place ? `<div>${esc(next.place)}</div>` : "";
   const leave = next.leave ? `<div class="nleave">${esc(next.leave)}</div>` : "";
   const bring = next.bring ? `<div>Bring: ${esc(next.bring)}</div>` : "";
-  return `<div class="gelcard${next.urgent ? " urgent" : ""} nextsplit tapme" data-open="trip"><div class="nbig">` +
+  const opens = next.trip_id ? `data-tripopen="${esc(next.trip_id)}"` : 'data-open="trip"';
+
+  // A flight or a train ride shows as a ticket
+  if (next.ticket) {
+    return ticketCard(next, opens);
+  }
+  const chip = next.chip ? `<div class="tchip">${esc(next.chip)}</div>` : "";
+  return `<div class="gelcard${next.urgent ? " urgent" : ""} nextsplit tapme" ${opens}><div class="nbig">` +
     '<div class="ntime">' +
     `${esc(next.time)}<small>${esc(next.ampm)}</small></div><div class="nsoon">${esc(next.soon)}</div></div>` +
-    `<div class="ndetail"><div class="ntitle">${esc(next.title)}</div>${place}${leave}${bring}${status}</div></div>`;
+    `<div class="ndetail">${chip}<div class="ntitle">${esc(next.title)}</div>${place}${leave}${bring}${status}</div>` +
+    "</div>";
+}
+
+// The Next card as a ticket (a flight or a train ride): the trip's chip and the countdown, from and to big with their
+// times, the leave line, and the flight's and train's pills side by side; one line each, so nothing wraps or is cut
+function ticketCard(next, opens) {
+  const ticket = next.ticket;
+  const pills = ticket.pills.map((pill) => `<span class="nstatus${pill.late ? " late" : ""}">` +
+    `${statusIcon(ticket.kind === "flight" && pill === ticket.pills[0] ? "flight" : "train")}` +
+    `<span>${esc(pill.text)}</span></span>`).join("");
+  const chip = next.chip ? `<span class="tchip">${esc(next.chip)}</span>` : `<span class="tchip">` +
+    `${esc(next.title)}</span>`;
+  return `<div class="gelcard${next.urgent ? " urgent" : ""} ticket tapme" ${opens}><div class="ttop">${chip}` +
+    `<span class="grow"></span><span class="nsoon">${esc(next.soon)}</span></div><div class="tends">` +
+    `<div><div class="tcode">${esc(ticket.from)}</div><div>${esc(ticket.departs)}</div></div>` +
+    `<div class="tline">${statusIcon(ticket.kind === "flight" ? "flight" : "train")}</div>` +
+    `<div style="text-align:right"><div class="tcode">${esc(ticket.to)}</div><div>${esc(ticket.lands)}</div></div>` +
+    `</div>${next.leave ? `<div class="nleave">${esc(next.leave)}</div>` : ""}<div class="tpills">${pills}</div></div>`;
 }
 
 // The free-time card that takes the Next card's place when nothing else is on today
@@ -912,6 +941,57 @@ function journeyView() {
     `<div class="tsteps">${stepRows(journey.steps, false)}</div></div>`;
 }
 
+// One trip's card: the blue card on the left (how far off, the city, nights and dates, the next flight's pill, the
+// booking codes, the leave line) and every day's steps on the right, the next one lit (orange when it's time to go)
+function tripCardView() {
+  const trip = data.big.trips[big.tripId];
+  const pill = trip.status ? `<span class="nstatus${trip.status.late ? " late" : ""}">${statusIcon("flight")}` +
+    `<span>${esc(trip.status.text)}</span></span>` : "";
+  const codes = trip.codes.length ? '<div class="tcodes"><span class="tcap">Codes</span>' +
+    trip.codes.map((code) => `<div>${esc(code)}</div>`).join("") + "</div>" : "";
+  const days = trip.days.map((day) => `<span class="label tdaylabel">${esc(day.day)}</span>` +
+    day.steps.map((step) => tripStepRow(step)).join("")).join("") ||
+    '<div class="muted" style="padding:8px">No times for this trip yet</div>';
+  return `<div class="tripgrid"><div class="gelcard${trip.urgent ? " urgent" : ""} tripcard">` +
+    `<span class="label" style="align-self:flex-start">Trip · ${esc(trip.away)}</span>` +
+    `<div class="tripcity">${esc(trip.title)}</div><div>${esc([trip.nights, trip.dates].filter(Boolean).join(" · "))}` +
+    `</div>${pill}${codes}${trip.leave ? `<div class="nleave" style="margin-top:auto">${esc(trip.leave)}</div>` : ""}` +
+    `</div><div class="tsteps tripdays">${days}</div></div>`;
+}
+
+// One step of the trip card: like the trip screen's, lit when it's next (orange when it's time to go) and faded once
+// its plan is over
+function tripStepRow(step) {
+  const lit = step.lit ? ` ${step.lit}` : step.past ? " past" : "";
+  const colour = /^#[0-9a-fA-F]{6}$/.test(step.color || "") ? step.color : "#0e86c4";
+  const chip = step.line && step.kind !== "goal" ? `<span class="tsline" style="background:${colour}">` +
+    `${esc(step.line)}</span>` : "";
+  return `<div class="tstep${lit}"><span class="tstime">${esc(step.time)}</span>` +
+    `<span class="tsdot ${esc(step.kind)}"></span><span><div class="tsname${step.warn ? " warn" : ""}">${chip}` +
+    `${esc(step.title)}${step.under ? `<span class="tsunder${step.late ? " warn" : ""}"> · ${esc(step.under)}` +
+    "</span>" : ""}</div></span></div>`;
+}
+
+// One trip on the opened Trips list: city and dates, a pill per booking, what to do next when it's close, how far off
+// and how many nights; a tap opens its card
+function tripListRow(row) {
+  const pills = row.bookings.map((booking) => `<span class="bpill"><i class="bdot ${esc(booking.kind)}"></i>` +
+    `${esc(booking.text)}</span>`).join("");
+  return `<div class="triprow tapme${row.warn ? " soon" : ""}" data-trip="${esc(row.trip)}"><div>` +
+    `<div class="tripname">${esc(row.title)}</div><div class="muted ls">${esc(row.under)}</div></div>` +
+    `<div class="tripmid"><div class="bpills">${pills}</div>` +
+    `${row.next ? `<div class="nleave">${esc(row.next)}</div>` : ""}</div>` +
+    `<div class="lv"><div class="${row.warn ? "warn" : ""}">${esc(row.when)}</div>` +
+    `<div class="muted ls">${esc(row.nights)}</div></div><span class="tripgo">›</span></div>`;
+}
+
+// Open a trip's card (from the Trips list, "‹ Trips" goes back to it)
+function openTripCard(id, fromList) {
+  big.tripId = String(id || "");
+  big.tripBack = Boolean(fromList);
+  openBig("tripcard");
+}
+
 // One row of an opened list: title and the line under it, the value and how far off it is (orange when soon)
 function listRow(row) {
   return `<div class="lrow${row.crossed ? " crossed" : ""}"${crossData(row)}><div class="grow"><div class="lt">` +
@@ -949,11 +1029,12 @@ function listsView() {
   const columns = data.big.lists.columns;
   const open = columns.find((column) => column.key === big.list);
 
-  // One list open: its rows in full, with the way back
+  // One list open: its rows in full (a trip's own row, which opens its card), with the way back
   if (open) {
     return `<div class="row" style="margin-bottom:6px"><button class="ghost lback" type="button" data-list="">` +
       `‹ All lists</button><span class="label">${esc(open.name)}</span></div>` +
-      (open.rows.map(listRow).join("") || '<div class="sbanner">Nothing here</div>');
+      (open.rows.map(open.key === "trips" ? tripListRow : listRow).join("") ||
+      '<div class="sbanner">Nothing here</div>');
   }
   return '<div class="lcols">' + columns.map((column) => `<div class="lcol tapme" data-list="${esc(column.key)}">` +
     `<div class="row"><span class="label${column.key === "todos" ? " todolabel" : ""}">${esc(column.name)}</span>` +
@@ -1013,13 +1094,17 @@ function bigTitle(kind) {
       'data-flipscreen="1">⇄</button>';
   } else if (kind === "days" && big.weekAhead) {
     return "Next week";
+  } else if (kind === "tripcard") {
+    const trip = data.big.trips[big.tripId];
+    return `${esc(trip.title)}<span class="muted bigsub">${esc(trip.dates)}</span>`;
   }
   return BIG_TITLES[kind];
 }
 
 // Return true if there's something to show on a bigger screen
 function bigHasData(kind) {
-  const needs = {trip: data.big.trip, lists: data.big.lists, trains: data.big.trains, journey: data.big.journey};
+  const needs = {trip: data.big.trip, lists: data.big.lists, trains: data.big.trains, journey: data.big.journey,
+    tripcard: (data.big.trips || {})[big.tripId]};
   return !(kind in needs) || Boolean(needs[kind]);
 }
 
@@ -1071,13 +1156,16 @@ function renderBig() {
     return;
   }
   const views = {cards: typesView, days: daysView, weather: weatherView, fencing: fencingView, trip: tripView,
-    lists: listsView,
+    lists: listsView, tripcard: tripCardView,
     trains: trainsView, playing: playingView, journey: journeyView};
   const flip = FLIPS[big.open] ? `<button class="ghost" type="button" data-flip="${FLIPS[big.open][0]}">` +
     `${FLIPS[big.open][1]}</button>` : "";
   const unsaved = big.open === "journey" ? '<span class="label unsaved">Planned by John · not saved</span>' : "";
-  const urgent = big.open === "trip" && data.big.trip.urgent ? " urgent" : "";
-  holder.innerHTML = `<div class="bigcard glass${urgent}"><div class="bighead"><span class="bigtitle">` +
+  const urgent = (big.open === "trip" && data.big.trip.urgent) || (big.open === "tripcard" &&
+    data.big.trips[big.tripId].urgent) ? " urgent" : "";
+  const back = big.open === "tripcard" && big.tripBack ? '<button class="ghost" type="button" data-tripback="1">' +
+    "‹ Trips</button>" : "";
+  holder.innerHTML = `<div class="bigcard glass${urgent}"><div class="bighead">${back}<span class="bigtitle">` +
     `${bigTitle(big.open)}</span>${unsaved}${flip}<span class="grow"></span>` +
     '<span class="bigclose" id="bigCountdown"></span>' +
     '<button class="ghost" type="button" data-big="close">Close</button></div>' +
@@ -1132,6 +1220,8 @@ function screenDetail() {
     return `${trains.station}${trains.flipped ? ", flipped to the way back" : ""}`;
   } else if (big.open === "days" && big.weekAhead) {
     return "next week";
+  } else if (big.open === "tripcard" && data && (data.big.trips || {})[big.tripId]) {
+    return `${data.big.trips[big.tripId].title} trip`;
   }
   return "";
 }
@@ -1253,6 +1343,9 @@ function onTap(event) {
   const slotCard = event.target.closest(".cardholder[data-size] .cardbox, .cardholder.opened .cardbox");
   const keepTap = event.target.closest("[data-ckeepcard]");
   const cardsOpen = event.target.closest("[data-cardsopen]");
+  const tripTap = event.target.closest("[data-trip]");
+  const tripOpen = event.target.closest("[data-tripopen]");
+  const tripBack = event.target.closest("[data-tripback]");
 
   // The tap that ends a hold was the hold, not a tap
   if (skipClick) {
@@ -1287,6 +1380,14 @@ function onTap(event) {
     renderBig();
   } else if (cardsOpen && !big.open) {
     openBig("cards");
+  } else if (big.open === "lists" && tripTap) {
+    openTripCard(tripTap.dataset.trip, true);
+  } else if (big.open === "tripcard" && tripBack) {
+    openBig("lists");
+    big.list = "trips";
+    renderBig();
+  } else if (tripOpen && !big.open) {
+    openTripCard(tripOpen.dataset.tripopen, false);
   } else if (big.open === "lists" && cross) {
     crossItem(cross);
   } else if (big.open === "trains" && flipScreen) {
@@ -1363,6 +1464,8 @@ function followLive() {
       } else if (request.view === "journey" && request.data && data) {
         data.big.journey = request.data;
         openBig("journey");
+      } else if (request.view === "tripcard" && request.data) {
+        openTripCard(request.data.id, false);
       } else {
         openBig(BIG_VIEWS[request.view]);
       }
