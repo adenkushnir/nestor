@@ -17,7 +17,8 @@ from nestor.storage import read_json
 from nestor.storage import write_json
 JOHN_STATES = ("idle", "listening", "thinking", "talking", "followup")
 WALL_VIEWS = ("week", "weather", "fencing", "trip", "lists", "trains", "playing", "office", "close")
-SHOWN_VIEWS = WALL_VIEWS + ("journey",)  # also John's journey preview, which comes with its own data
+# The screens that can be shown: the wall's, John's journey preview and one trip's card (both come with their data)
+SHOWN_VIEWS = WALL_VIEWS + ("journey", "tripcard")
 ALARM_AHEAD_HOURS = 24  # The night clock shows the first alarm within this many hours
 changed = threading.Condition()
 version = 0

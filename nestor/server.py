@@ -495,6 +495,30 @@ def create_app(announcer, settings):
             return jsonify(error=str(problem)), 400
         return error or jsonify(shown=shown["made"])
 
+    # Datebook's Show on wall for a whole trip ({"id": its first plan's id}): the trip's card opens on the wall; answers
+    # {"shown"} (the trip's name)
+    @app.post("/wall/trip-card")
+    def wall_trip_card():
+        refused = refuse_unpaired()
+
+        # Only paired phones (and this machine) may open it
+        if refused:
+            return refused
+        body, error = read_body()
+
+        # A bad body says so
+        if error:
+            return error
+        wanted = str(body.get("id") or "").strip()
+        trips = (datebook.read_state().get("lists") or {}).get("trips") or []
+        trip = next((item for item in trips if isinstance(item, dict) and str(item.get("id") or "") == wanted), None)
+
+        # Only a trip Datebook has sent
+        if not trip:
+            return jsonify(error=f"no trip {wanted!r} in Datebook's lists"), 404
+        wall_live.show("tripcard", {"id": wanted})
+        return jsonify(shown=trip.get("title") or "")
+
     # A tap on a card type: its tile in the card section ("type_tile"), a choice or quick pick on the asking screen
     # ("type_answer", "type_pick"), its Cancel ("type_cancel"), a card's Close, ★ Save or a timer's Stop
     # ("type_close", "type_save", "type_stop"), or renaming or deleting a quick pick ("type_pick_rename",

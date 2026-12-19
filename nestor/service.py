@@ -18,6 +18,7 @@ from nestor.reminders import ReminderScheduler
 from nestor.timers import TimerScheduler
 from nestor.card_types import CardTypesScheduler
 from nestor.wall_cards import CardScheduler
+from nestor.trip_watch import TripWatcher
 from nestor.server import create_app
 from nestor.speaker import Speaker
 from nestor.study import StudyScheduler
@@ -76,14 +77,15 @@ class Service:
             except Exception as error:
                 log.warning("Datebook won't be able to find Nestor on the network: %s", error)
 
-        # Reminders, event heads-ups, timers, alarms and study sessions only run in the full service, so a quick speak.py never speaks
+        # Reminders, event heads-ups, timers, alarms, study sessions and the trip watch only run in the full service, so a quick speak.py never speaks
         # them twice (nor a trial copy)
         if scheduled:
             repair.parts.update(reminders=ReminderScheduler(self.announcer, settings),
                                 events=EventAlerts(self.announcer, settings),
                                 timers=TimerScheduler(self.announcer, settings),
                                 cards=CardScheduler(self.announcer, settings), study=StudyScheduler(),
-                                card_types=CardTypesScheduler(self.announcer, settings))
+                                card_types=CardTypesScheduler(self.announcer, settings),
+                                trips=TripWatcher(self.announcer))
 
         # The phone hears when the saved moods or the lights change, so Datebook's Moods list and widget keep up
         if datebook.ping not in govee.listeners:

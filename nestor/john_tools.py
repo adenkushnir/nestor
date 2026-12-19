@@ -21,6 +21,7 @@ from nestor import strip_animation
 from nestor import study
 from nestor import timers
 from nestor import trains
+from nestor import trip_watch
 from nestor import wall_cards
 from nestor import wall_live
 from nestor.announcer import read_history
@@ -28,6 +29,7 @@ from nestor.briefing import build_briefing
 from nestor.config import load_secrets
 from nestor.spoken import spoken_clock
 from nestor.spoken import spoken_moment
+TRIP_FILLER = ("my", "the", "trip", "next", "to", "show", "me")  # words that don't name a trip
 MAX_TOOL_RESULT = 12000  # Characters; a tool result longer than this is cut, so one answer stays affordable
 SPEAK_WAIT_SECONDS = 45  # The speak tool waits this long to report whether it was really said (the connector waits 60)
 TEXT = {"type": "string"}
@@ -243,6 +245,12 @@ def tool_definitions():
              "by itself after 30 seconds, except the office, which stays until its door is tapped or it's closed. Use "
              "it when asked to show something on the wall or screen.",
              {"view": {"type": "string", "enum": list(wall_live.WALL_VIEWS)}}),
+        tool("show_trip", "Open one of the user's trips on the wall display: its whole-trip card (every day's steps, "
+             "the next flight's status, booking codes, when to leave). Use it for 'show my Chicago trip', 'what's my "
+             "next trip' or 'show my trip'. Returns the trip's dates, how far off it is, what's next and each day's "
+             "steps; say one short line about it, like 'Here's Chicago. You leave at 5:02 tomorrow.'",
+             {"which": {"type": "string", "description": "Words of the trip's name, like 'Chicago'; empty for the "
+                                                         "next trip"}}),
         tool("wall_control", "Work the wall display like a finger would, and more (anything a tap can do): open a "
              "screen (target: week, weather, fencing, trip, lists, trains, playing, office), close what's open, "
              "flip_trains "
@@ -598,6 +606,8 @@ class JohnTools:
                                         int(arguments.get("minutes") or 0)))
         elif name == "show_on_wall":
             return json.dumps({"shown": wall_live.show(arguments["view"])})
+        elif name == "show_trip":
+            return json.dumps(self.show_trip(str(arguments.get("which") or "")))
         elif name == "speak":
             status = self.announcer.alert(arguments["text"], "claude", wait_seconds=SPEAK_WAIT_SECONDS)
             notes = {"failed": "The speaker didn't play it; health and logs (speaker) say why.",
@@ -618,6 +628,28 @@ class JohnTools:
             return json.dumps({"forgotten": memory.forget(arguments["about"])})
         else:
             raise ValueError(f"no tool called {name}")
+
+    # Open one trip's card on the wall (by words of its name, else the next trip), and return what John needs to say
+    # about it: its name, dates, how far off, the leave line, the flight's status and each day's steps (or why not)
+    def show_trip(self, which):
+        from nestor import wall as wall_screens  # Imported here only: the wall's module loads its train and weather parts
+        now = datetime.datetime.now()
+        snapshot = datebook.read_state(now)
+        trips = sorted([trip for trip in (snapshot.get("lists") or {}).get("trips") or [] if isinstance(trip, dict)],
+                       key=lambda trip: str(trip.get("start") or ""))
+        wanted = [word for word in which.lower().replace("'s", "").split() if word not in TRIP_FILLER]
+        matched = [trip for trip in trips if all(word in str(trip.get("title") or "").lower() for word in wanted)]
+
+        # No trip by that name (or none at all)
+        if not matched:
+            return {"error": f"There's no trip called {which!r} in Datebook" if wanted else "No trips coming up",
+                    "trips": [trip.get("title") or "" for trip in trips]}
+        card = wall_screens.whole_trip(matched[0], snapshot.get("events") or [], [], now, trip_watch.changes())
+        wall_live.show("tripcard", {"id": card["id"]})
+        days = [f"{day['day']}: " + "; ".join(f"{step['time']} {step['title']}".strip() for step in day["steps"])
+                for day in card["days"]]
+        return {"shown": card["title"], "dates": card["dates"], "away": card["away"], "leave": card["leave"],
+                "flight": (card["status"] or {}).get("text", ""), "days": days}
 
     # Plan a journey from what John was asked, show it on the wall, and return its one-line summary and steps (or why
     # it couldn't be planned)

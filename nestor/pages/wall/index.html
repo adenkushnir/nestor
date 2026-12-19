@@ -202,6 +202,43 @@ html.pc, html.pc * { cursor: default !important; }
 .tsunder { font-size: 13px; color: var(--muted); }
 .tsunder.warn { color: var(--warn); }
 .tsearly { font-size: 13px; color: #9fd8ff; }
+.tchip { display: inline-block; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase;
+  padding: 2px 9px; border-radius: 999px; background: rgba(0, 40, 80, 0.35); }
+.ticket { display: flex; flex-direction: column; gap: 5px; padding: 12px 16px; font-size: 15.5px; white-space: nowrap; }
+.ticket .ttop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ticket .tends { display: flex; align-items: center; gap: 12px; }
+.ticket .tcode { font-size: 32px; font-weight: 700; line-height: 1; }
+.ticket .tline { flex: 1; display: flex; align-items: center; gap: 6px; }
+.ticket .tline::before, .ticket .tline::after { content: ""; flex: 1; border-top: 2px dashed rgba(255, 255, 255, 0.6); }
+.ticket .tpills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ticket .tpills .nstatus { margin-top: 0; }
+.ticket .nleave { overflow: hidden; text-overflow: ellipsis; }
+.tripcity { font-size: 40px; font-weight: 300; line-height: 1.05; overflow-wrap: anywhere; }
+.tcodes { display: grid; gap: 1px; margin-top: 4px; font-size: 15px; font-weight: 600; }
+.tcap { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; }
+.tripdays { overflow-y: auto; min-height: 0; }
+.tripdays .tstep { grid-template-columns: 84px 14px 1fr; }
+.tdaylabel { align-self: flex-start; margin: 6px 0 2px; }
+.tdaylabel:first-child { margin-top: 0; }
+.tstep.past { opacity: 0.45; }
+.tsdot.hotel { background: #b9a6ff; }
+.bigsub { font-size: 14px; font-weight: 400; margin-left: 10px; }
+.triprow { display: grid; grid-template-columns: 150px 1fr auto 14px; gap: 12px; align-items: center; padding: 10px 12px;
+  margin-bottom: 8px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02)); }
+.triprow.soon { border-color: rgba(255, 190, 106, 0.6); }
+.tripname { font-size: 22px; font-weight: 700; line-height: 1.1; }
+.tripmid { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bpills { display: flex; flex-wrap: wrap; gap: 6px; }
+.bpill { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; padding: 3px 9px; border-radius: 999px;
+  white-space: nowrap; background: rgba(82, 192, 246, 0.16); border: 1px solid rgba(159, 216, 255, 0.35); }
+.bdot { width: 9px; height: 9px; border-radius: 50%; background: #9fb3c8; }
+.bdot.flight { background: #52c0f6; }
+.bdot.train { background: #5adbea; }
+.bdot.hotel { background: #b9a6ff; }
+.bdot.car { background: #8bdc5c; }
+.tripgo { color: #9fd8ff; font-size: 22px; }
 .lcols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; height: 100%; }
 .crossed { opacity: 0.45; }
 .crossed b, .crossed .lt { text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.7); }
