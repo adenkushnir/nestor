@@ -503,6 +503,7 @@ function drawOffice() {
   const showing = officeShowing();
   holder.classList.toggle("open", showing);
   document.getElementById("cardlayer").classList.toggle("overoffice", showing);
+  document.getElementById("screen").classList.toggle("officeup", showing);  // the wall under it isn't drawn
   wall.office = showing;
 
   // Nothing to draw while it's away
