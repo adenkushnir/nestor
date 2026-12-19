@@ -99,7 +99,7 @@ curl -X POST http://localhost:8765/alert -H "Content-Type: application/json" -d 
 To use it from any folder as just `tell`, add this line to `~/.bashrc` (Git Bash):
 
 ```bash
-alias tell='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/tell.py"'
+alias tell='"/c/Vibes/Datebook/Google Home/.venv/Scripts/python" "/c/Vibes/Datebook/Google Home/tell.py"'
 ```
 
 ### Claude Code
@@ -115,12 +115,12 @@ minute after every session is done (an office you opened or closed yourself is l
 ```json
 {
   "hooks": {
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
-    "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
-    "PostToolUse": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
-    "Notification": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\"", "async": true}]}],
-    "SessionEnd": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Google Home/hooks/claude_code.py\""}]}]
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PreToolUse": [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Notification": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\"", "async": true}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "\"C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe\" \"C:/Vibes/Datebook/Google Home/hooks/claude_code.py\""}]}]
   }
 }
 ```
@@ -193,8 +193,8 @@ leave for it, what to bring, reminders, what's due and the waiting plans. Set `h
 To use `remind` and `briefing` from any folder, add these to `~/.bashrc`:
 
 ```bash
-alias remind='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/remind.py"'
-alias briefing='"/c/Vibes/Google Home/.venv/Scripts/python" "/c/Vibes/Google Home/briefing.py"'
+alias remind='"/c/Vibes/Datebook/Google Home/.venv/Scripts/python" "/c/Vibes/Datebook/Google Home/remind.py"'
+alias briefing='"/c/Vibes/Datebook/Google Home/.venv/Scripts/python" "/c/Vibes/Datebook/Google Home/briefing.py"'
 ```
 
 ## Hey John
@@ -627,12 +627,12 @@ Nestor has to be running.
 **Setup (once):**
 - **Claude Code:**
   ```bash
-  claude mcp add --scope user nestor -- "C:/Vibes/Google Home/.venv/Scripts/python.exe" "C:/Vibes/Google Home/nestor_connector.py"
+  claude mcp add --scope user nestor -- "C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe" "C:/Vibes/Datebook/Google Home/nestor_connector.py"
   ```
 - **Claude Desktop:** Settings, then Developer, then **Edit Config**, and add:
   ```json
-  {"mcpServers": {"nestor": {"command": "C:/Vibes/Google Home/.venv/Scripts/python.exe",
-                             "args": ["C:/Vibes/Google Home/nestor_connector.py"]}}}
+  {"mcpServers": {"nestor": {"command": "C:/Vibes/Datebook/Google Home/.venv/Scripts/python.exe",
+                             "args": ["C:/Vibes/Datebook/Google Home/nestor_connector.py"]}}}
   ```
   Then quit Claude Desktop fully (from the tray icon) and open it again.
 
