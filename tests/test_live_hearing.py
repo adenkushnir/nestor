@@ -128,6 +128,31 @@ class LoadingTest(unittest.TestCase):
             main = speech_to_text.load_speech_to_text(settings, {"OPENAI_API_KEY": "test"})
         self.assertIsNone(main.start_live())
 
+    # local_hearing "vosk" makes a PC with Whisper hear "Hey John" with Vosk, like the board
+    def test_vosk_chosen_over_whisper(self):
+        settings = {"speech_to_text": "openai", "local_hearing": "vosk"}
+
+        # A Vosk that only remembers its model folder
+        class FakeVosk(speech_to_text.VoskText):
+            # Keep the folder name only
+            def __init__(self, model_folder):
+                self.folder = model_folder
+                self.name = "Vosk"
+
+        # A Whisper that never loads (it mustn't be picked)
+        class FakeWhisper(speech_to_text.WhisperText):
+            # Load nothing
+            def __init__(self, model_name):
+                self.name = model_name
+        with mock.patch.object(speech_to_text, "VoskText", FakeVosk), \
+                mock.patch.object(speech_to_text, "WhisperText", FakeWhisper), \
+                mock.patch.object(speech_to_text, "has_whisper", return_value=True), \
+                mock.patch("openai.OpenAI"):
+            main = speech_to_text.load_speech_to_text(settings, {"OPENAI_API_KEY": "test"})
+            wake = speech_to_text.load_wake_speech_to_text(settings, main)
+        self.assertIsInstance(main.fallback, FakeVosk)
+        self.assertIs(wake, main.fallback)
+
 # A stand-in for live hearing that keeps the frames it's fed
 class FakeLive:
     # Start with nothing fed

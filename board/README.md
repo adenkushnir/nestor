@@ -18,6 +18,7 @@ Nestor itself on the board.
 | `requirements-board.txt` | Nestor's Python packages on the board (on top of Debian's) |
 | `nestor.service` | Runs Nestor from power-on as your account |
 | `nestor-screen.service` | Shows Nestor's screen page full-screen on the 7-inch screen (a `cage` kiosk with Chromium) |
+| `copy-data-to-board.sh` | Hands Nestor back to the board after the PC stood in for it: copies the PC's data over, then starts the board on main |
 
 ## Why it needs all this
 
@@ -161,6 +162,14 @@ said twice), while John and direct commands work. Set `john: false` on the PC me
 **Updating:** `cd ~/nestor && git pull && sudo systemctl restart nestor` (the screen page reloads by itself). When a
 release adds a Python package, run `.venv/bin/pip install -r board/requirements-board.txt` before the restart (not
 `requirements.txt`, which is the PC's list and has packages that don't exist for the board).
+
+**When the board is away, the PC stands in.** The PC runs its own copy of main (like `~/nestor`, never a folder where
+code is being changed) with the board's settings, plus `local_hearing: "vosk"` so "Hey John" and "never mind" are
+heard by Vosk as on the board (the PC also needs `pip install vosk` and the Vosk model folder). The phone's Datebook
+and the Claude connector point at the PC meanwhile. When the board is back: close Nestor on the PC, then run
+`bash board/copy-data-to-board.sh` in Git Bash on the PC; it keeps the board's own data as `data.before-pc-<time>`,
+copies the PC's data over, puts the board on main and starts it. Then point Datebook (and `nestor_url` in the PC's
+`config.yaml`) back at the board.
 
 ## Things to know
 
