@@ -12,6 +12,7 @@ from flask import request
 from flask import send_from_directory
 from nestor import card_types
 from nestor import health
+from nestor import mic_mute
 from nestor import repair
 from nestor import datebook
 from nestor import office
@@ -678,6 +679,25 @@ def create_app(announcer, settings):
         if button == "start" and pieces and pieces[0].get("minutes"):
             timers.add_timer(float(pieces[0]["minutes"]) * 60, label)
         return {"timer": button}
+
+    # Whether John's microphone is muted (he can't be woken while it is)
+    @app.get("/john/mute")
+    def mute_state():
+        return refuse_unpaired() or jsonify(muted=mic_mute.muted())
+
+    # Mute or unmute John's microphone: {"muted": true or false}, from the wall's Mic button or the phone
+    @app.post("/john/mute")
+    def mute_john():
+        refused = refuse_unpaired()
+        body, problem = read_body()
+
+        # Only this machine (the wall) and paired devices, with a yes or no
+        if refused or problem:
+            return refused or problem
+        elif not isinstance(body.get("muted"), bool):
+            return jsonify(error='send {"muted": true} or {"muted": false}'), 400
+        by = "the wall" if request.remote_addr in LOCAL_ADDRESSES else "the phone"
+        return jsonify(muted=mic_mute.set_muted(body["muted"], by))
 
     # Stop John mid-conversation (a tap anywhere on the wall while he listens, thinks or talks); answers {"stopped"}
     @app.post("/john/stop")

@@ -8,7 +8,7 @@ const NIGHT_COLOUR = "255, 176, 90";  // dim amber
 const NIGHT_BRIGHT = 0.22;
 let data = null;
 let fetchedAt = 0;
-let live = {john: "idle", ringing: null, sleeping: false, alarm: null, timers: [], commands: [],
+let live = {john: "idle", muted: false, ringing: null, sleeping: false, alarm: null, timers: [], commands: [],
   tweaks: {flipped: false, hidden: {}, off_until: "", dim_until: "", awake_until: "", station: ""}};
 let wokeUntil = 0;
 let toastUntil = 0;
@@ -702,6 +702,36 @@ function drawNight() {
     (live.ringing ? `<div class="nring">${ringCard()}</div>` : "");
 }
 
+// The Mic button beside Cards: "Mic" while John can hear, red "Mic off" while he's muted
+function micChip() {
+  const icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"></rect>' +
+    '<path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path><path d="M12 17.5V21"></path>' +
+    (live.muted ? '<path d="M3.5 3.5l17 17"></path>' : "") + "</svg>";
+  return `<span class="cardchip tapme micchip${live.muted ? " muted" : ""}" data-mic="1">${icon}` +
+    `${live.muted ? "Mic off" : "Mic"}</span>`;
+}
+
+// Mute or unmute John's microphone from the Mic button (the live feed then redraws it); muting while he's in a
+// conversation stops him too
+async function flipMic() {
+  const muted = !live.muted;
+
+  // A failed call says so rather than nothing
+  try {
+    const reply = await fetch("/john/mute", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({muted}), signal: AbortSignal.timeout(10000)});
+    showToast(!reply.ok ? "Nestor didn't answer; try again" : muted ? "John can't hear you now" :
+      "John's listening again");
+
+    // A conversation going on ends with the mute
+    if (reply.ok && muted && wall.john !== "idle") {
+      fetch("/john/stop", {method: "POST", signal: AbortSignal.timeout(10000)}).catch(() => {});
+    }
+  } catch (error) {
+    showToast("Nestor didn't answer; try again");
+  }
+}
+
 // Draw the clock area, the Next card and the rail from the latest data
 function renderCards() {
   const header = data.updated ? `<span class="hcount stalehead">${esc(data.updated)}</span>` :
@@ -712,7 +742,7 @@ function renderCards() {
     '<span id="ampm" style="font-size:24px;padding-bottom:8px"></span></div>' +
     `<div id="date" style="font-size:21px;margin-top:8px"></div>${weatherLine()}` +
     (offline ? '<div class="offbadge">Reconnecting to Nestor…</div>' : "") +
-    '<span class="cardchip tapme" data-cardsopen="1">▦ Cards</span></div>';
+    '<span class="cardchip tapme" data-cardsopen="1">▦ Cards</span>' + micChip() + '</div>';
   const later = `<div class="glass pad stack tapme${below > 1 ? " tight" : ""}" data-open="days" ` +
     'style="flex:1;gap:2px;min-height:0;overflow:hidden">' +
     `<div class="row"><span class="label">Later today</span>${header}</div>${laterRows()}</div>`;
@@ -1343,6 +1373,7 @@ function onTap(event) {
   const slotCard = event.target.closest(".cardholder[data-size] .cardbox, .cardholder.opened .cardbox");
   const keepTap = event.target.closest("[data-ckeepcard]");
   const cardsOpen = event.target.closest("[data-cardsopen]");
+  const mic = event.target.closest("[data-mic]");
   const tripTap = event.target.closest("[data-trip]");
   const tripOpen = event.target.closest("[data-tripopen]");
   const tripBack = event.target.closest("[data-tripback]");
@@ -1359,6 +1390,8 @@ function onTap(event) {
   if (isOff()) {
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
+  } else if (mic) {
+    flipMic();
   } else if (typeTap(event)) {
     return;  // the card types' taps answer John rather than stop him
   } else if (wall.john !== "idle") {
@@ -1437,6 +1470,11 @@ function followLive() {
     }
     const request = live.big;
     document.getElementById("cardlayer").classList.toggle("ringing", wall.ringing);  // Side cards and sheets step aside
+
+    // The mic muted or unmuted redraws its button
+    if (data && before.muted !== live.muted) {
+      renderCards();
+    }
 
     // A ring starting, ending or changing redraws the left card (and a new ring closes a bigger screen)
     if (data && JSON.stringify(before.ringing) !== JSON.stringify(live.ringing)) {

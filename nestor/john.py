@@ -16,6 +16,7 @@ from openwakeword.vad import VAD
 from nestor import card_types
 from nestor import clips
 from nestor import govee
+from nestor import mic_mute
 from nestor import routines
 from nestor import spotify
 from nestor import timers
@@ -303,6 +304,10 @@ class John:
     # in self.first_words; anything else said in the same breath is left out.
     def heard_wake_word(self, frame, recent):
         self.first_words = None
+
+        # Muted from the wall, Claude or the phone: nothing wakes him
+        if mic_mute.muted():
+            return False
 
         # A trained model decides by itself; the words need a voice first, and never the speaker's own
         if self.wake_word:
