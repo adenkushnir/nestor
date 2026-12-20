@@ -1,5 +1,6 @@
 # Hey John: listens on the microphone for "Hey John" (the words, checked by a tiny Whisper model whenever the speech
-# detector hears a short phrase, or a trained openWakeWord model if there is one), records until you stop talking,
+# detector hears a short phrase, or live by Vosk word-spotting on the board, or a trained openWakeWord model if there
+# is one), records until you stop talking,
 # turns it into text on this computer (faster-whisper, or Vosk on the Tinker Board), asks the brain, and speaks the
 # answer, then listens a few seconds for a follow-up. Only "Goodnight John" and "Good morning John" work in one breath.
 import logging
@@ -26,6 +27,8 @@ from nestor.microphone import open_microphone
 from nestor.sounds import play_sound
 from nestor.speech_to_text import load_speech_to_text
 from nestor.speech_to_text import load_wake_speech_to_text
+from nestor.speech_to_text import VoskSpotter
+from nestor.speech_to_text import VoskText
 from nestor.trains import RailData
 SAMPLE_RATE = 16000  # openWakeWord and Whisper both work at 16 kHz
 FRAME_SECONDS = FRAME_LENGTH / SAMPLE_RATE
@@ -51,6 +54,11 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 ANSWER_TIMEOUT_SECONDS = 180
 THINKING_AFTER_SECONDS = 2.5  # Say a thinking line ("One sec chief.") if Claude takes longer than this
 CLIP_TIMEOUT_SECONDS = 8  # The longest John waits for a clip ("Yes boss?") to finish before listening anyway
+# The phrases Vosk's word-spotting listens for on the board (everything else it hears is "[unk]")
+SPOT_PHRASES = ["hey john", "hi john", "okay john", "hey john good morning", "hey john goodnight", "good morning john",
+                "morning john", "goodnight john", "good night john", "night john", "start my day john"]
+SPOT_QUIET_SECONDS = 0.3  # After word-spotting hears "Hey John", this much quiet means you've stopped
+SPOT_GAP_SECONDS = 0.3  # Audio missing for longer than this (a conversation, the speaker talking) starts it afresh
 WAKE_PHRASE = re.compile(r"\b(hey|hi|okay|ok),?\s+(john|jon|jarvis)\b[,.!?]*", re.IGNORECASE)
 # "Hey John" at the start of a phrase, with at most one word before it (like "um")
 WAKE_START = re.compile(r"^\W*(?:\w+\W+)?(hey|hi|okay|ok)\W+(john|jon)\b\W*", re.IGNORECASE)
@@ -193,6 +201,14 @@ class John:
             self.speech_to_text = load_speech_to_text(self.settings, self.secrets)
             self.wake_speech_to_text = None if model else load_wake_speech_to_text(self.settings, self.speech_to_text)
             self.plain = not (self.wake_speech_to_text or self.speech_to_text).punctuates  # For the "Hey John" check
+
+            # Vosk (the board) spots the words live instead of writing down each whole phrase, which is far too slow there
+            if isinstance(self.wake_speech_to_text, VoskText):
+                self.spotter = VoskSpotter(self.wake_speech_to_text, SPOT_PHRASES)
+            else:
+                self.spotter = None
+            self.spot_quiet = 0.0  # How long word-spotting has heard no voice
+            self.spot_fed_at = 0.0  # When word-spotting was last fed a frame
             rail = RailData(self.secrets.get("NJT_USERNAME"), self.secrets.get("NJT_PASSWORD"))
 
             # The demo shares one brain with its typed chat, so follow-ups carry over
@@ -205,7 +221,8 @@ class John:
             log.error("Hey John couldn't start: %s", error)
             return
         log.info("Hey John is listening on %s (%s, %s)", self.recorder.selected_device,
-                 "trained wake word model" if self.wake_word else "listening for the words", self.speech_to_text.name)
+                 "trained wake word model" if self.wake_word else
+                 "spotting the words live" if self.spotter else "listening for the words", self.speech_to_text.name)
         self.gap_speech = VAD()  # Its own detector, for "stop" between bursts of ringing
         recent = deque(maxlen=LEAD_IN_FRAMES)
         self.held = []  # The demo's hold-to-talk audio, while its button is held
@@ -248,10 +265,10 @@ class John:
             if not self.recorder.is_recording:
                 self.recorder.start()
 
-    # True if "Hey John" was just heard. With a trained model, it scores each moment; otherwise, whenever the speech
-    # detector hears a phrase (and the speaker isn't talking), quick speech-to-text (a tiny Whisper model, or Vosk)
-    # checks whether it starts with "Hey John". A morning or night greeting said with it is kept in
-    # self.first_words; anything else said in the same breath is left out.
+    # True if "Hey John" was just heard. With a trained model, it scores each moment; on the board, Vosk word-spotting
+    # hears each moment live; otherwise, whenever the speech detector hears a phrase (and the speaker isn't talking),
+    # a tiny Whisper model checks whether it starts with "Hey John". A morning or night greeting said with it is kept
+    # in self.first_words; anything else said in the same breath is left out.
     def heard_wake_word(self, frame, recent):
         self.first_words = None
 
@@ -267,12 +284,15 @@ class John:
         elif self.announcer.busy():
             self.wake_speech.reset_states()
             return False
+        elif self.spotter:
+            rest = self.spotted_wake_word(frame)
         elif float(self.wake_speech.predict(numpy.array(frame, dtype=numpy.int16))) < self.speech_chance:
             return False
-        self.wake_speech.reset_states()
-        samples = self.record(1.0, lead_in=list(recent), max_seconds=WAKE_PHRASE_SECONDS, quietly=True)
-        quick_words = self.transcribe(samples, self.wake_speech_to_text) if samples else ""
-        rest = after_wake_words(quick_words, self.plain) if samples else None
+        else:
+            self.wake_speech.reset_states()
+            samples = self.record(1.0, lead_in=list(recent), max_seconds=WAKE_PHRASE_SECONDS, quietly=True)
+            quick_words = self.transcribe(samples, self.wake_speech_to_text) if samples else ""
+            rest = after_wake_words(quick_words, self.plain) if samples else None
 
         # Not "Hey John": ignored (and not logged, as it's just people talking)
         if rest is None:
@@ -286,6 +306,37 @@ class John:
         else:
             log.info("Heard \"Hey John\"%s", f" (left out {rest!r})" if rest else "")
         return True
+
+    # Word-spotting on one frame: what was asked with "Hey John" ("" if nothing), or None until he's called. Once
+    # Vosk's guess has his name and you've been quiet a moment, the finished words decide (a guess of "hi john" from
+    # "...said hi" finishes as just "hi"); a phrase Vosk finishes by itself decides too.
+    def spotted_wake_word(self, frame):
+        samples = numpy.array(frame, dtype=numpy.int16)
+
+        # Audio was missed (a conversation, or the speaker talking): start afresh, so old sound isn't joined on
+        if time.time() - self.spot_fed_at > SPOT_GAP_SECONDS:
+            self.spotter.reset()
+            self.wake_speech.reset_states()
+            self.spot_quiet = 0.0
+        self.spot_fed_at = time.time()
+        finished, words = self.spotter.feed(samples)
+        voice = float(self.wake_speech.predict(samples)) >= self.speech_chance
+        self.spot_quiet = 0.0 if voice else self.spot_quiet + FRAME_SECONDS
+
+        # Not finished: decide only once the guess has his name and you've stopped talking
+        if not finished:
+            # Keep listening until then
+            if after_wake_words(words, plain=True) is None or self.spot_quiet < SPOT_QUIET_SECONDS:
+                return None
+            words = self.spotter.finish()
+        rest = after_wake_words(words, plain=True)
+
+        # Called: the next phrase starts afresh
+        if rest is not None:
+            self.spotter.reset()
+            self.wake_speech.reset_states()
+            self.spot_quiet = 0.0
+        return rest
 
     # Hold a conversation, pausing any ringing timer or alarm meanwhile so John can be heard; first_words is a
     # morning or night greeting said with "Hey John", and asked starts with a card's question (its tile was

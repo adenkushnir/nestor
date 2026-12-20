@@ -68,6 +68,44 @@ class VoskText:
         recognizer.AcceptWaveform(numpy.array(samples, dtype=numpy.int16).tobytes())
         return json.loads(recognizer.FinalResult()).get("text", "").strip()
 
+# Vosk listening all the time for a few set phrases, fed 80 ms of audio at a time; it only has to pick between those
+# phrases, so it keeps up easily on the board and has the words the moment you stop
+class VoskSpotter:
+    # A recognizer on the model already loaded, which knows only the phrases (anything else comes out as "[unk]")
+    def __init__(self, vosk_text, phrases):
+        self.vosk = vosk_text.vosk
+        self.model = vosk_text.model
+        self.grammar = json.dumps(list(phrases) + ["[unk]"])
+        self.fed = False
+        self.recognizer = self.vosk.KaldiRecognizer(self.model, SAMPLE_RATE, self.grammar)
+
+    # Start afresh, forgetting the audio so far (only if any was fed)
+    def reset(self):
+        # A new recognizer takes no time, but there's no need to make one every frame
+        if self.fed:
+            self.recognizer = self.vosk.KaldiRecognizer(self.model, SAMPLE_RATE, self.grammar)
+            self.fed = False
+
+    # Feed one frame; returns (True, words) when Vosk finished a phrase by itself, else (False, its best guess so far)
+    def feed(self, samples):
+        self.fed = True
+
+        # Vosk ends a phrase at a pause on its own; until then the guess can still change
+        if self.recognizer.AcceptWaveform(numpy.array(samples, dtype=numpy.int16).tobytes()):
+            return True, spotted_words(json.loads(self.recognizer.Result()).get("text", ""))
+        return False, spotted_words(json.loads(self.recognizer.PartialResult()).get("partial", ""))
+
+    # The words since the last reset, finished now; starts afresh after
+    def finish(self):
+        words = spotted_words(json.loads(self.recognizer.FinalResult()).get("text", ""))
+        self.fed = True
+        self.reset()
+        return words
+
+# Word-spotting's words without the "[unk]" that stands for anything else said
+def spotted_words(text):
+    return " ".join(word for word in text.split() if word != "[unk]")
+
 # OpenAI's speech-to-text in the cloud (gpt-transcribe): accurate and quick even on a small board, and it writes
 # punctuation. If the service can't be reached in time, the board's own speech-to-text (fallback) hears it instead.
 class OpenAIText:

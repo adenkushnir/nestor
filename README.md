@@ -300,8 +300,11 @@ fetched again weekly; live times come from the same feed.
 - **Hearing his name:** whenever a speech detector ([Silero](https://github.com/snakers4/silero-vad), via
   [openWakeWord](https://github.com/dscripka/openWakeWord)) hears a short phrase, a tiny Whisper model checks whether
   it starts with "Hey John" or ends in ", John". There's no training. Talking *about* someone named John ("I'll call
-  John") doesn't wake him, because speech-to-text only writes the comma when you're talking *to* John. A trained
-  openWakeWord model (`hey_john.onnx` in the project folder) is used instead if you have one.
+  John") doesn't wake him, because speech-to-text only writes the comma when you're talking *to* John. On the board
+  (Vosk), word-spotting hears instead: Vosk is fed the microphone live and only picks between "Hey John", the
+  morning and night greetings, and anything else, so he's called about 0.3 s after you stop (writing down each whole
+  phrase took the board 3-8 s). A trained openWakeWord model (`hey_john.onnx` in the project folder) is used instead
+  if you have one.
 - **Speech to text:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) turns what you say into text, on
   the PC. With `speech_to_text: openai`, what you say after "Hey John" goes to OpenAI live, while you talk, so the
   words are ready about half a second after you stop; if OpenAI can't be reached, Whisper hears it instead.
