@@ -699,16 +699,21 @@ def create_app(announcer, settings):
         by = "the wall" if request.remote_addr in LOCAL_ADDRESSES else "the phone"
         return jsonify(muted=mic_mute.set_muted(body["muted"], by))
 
-    # Stop John mid-conversation (a tap anywhere on the wall while he listens, thinks or talks); answers {"stopped"}
+    # Stop John (a tap anywhere on the wall): a conversation ends, or else whatever he's saying on his own (an alert,
+    # Claude's news, the briefing) stops and is dropped. A ringing alarm keeps its own Stop and Snooze. Answers
+    # {"stopped"}.
     @app.post("/john/stop")
     def stop_john():
         from nestor import john  # Imported here only: John's libraries load slowly, and only the full service has him
         refused = refuse_unpaired()
+        ringing = timers.scheduler and timers.scheduler.ringing
 
-        # Only this machine (the wall) and paired devices may stop him
+        # Only this machine (the wall) and paired devices may stop him; a conversation first, then anything said
         if refused:
             return refused
-        return jsonify(stopped=bool(john.current and john.current.cancel()))
+        elif john.current and john.current.cancel():
+            return jsonify(stopped=True)
+        return jsonify(stopped=not ringing and announcer.stop_speaking())
 
     # The wall's live feed (Server-Sent Events): John's state, what's ringing, the sleeping period, the first alarm and
     # the timers, sent whenever they change

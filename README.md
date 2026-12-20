@@ -231,6 +231,11 @@ seconds for a follow-up without "Hey John". Say "stop" or "never mind" to end: a
   that time runs out;
 - a low tone if something went wrong.
 
+**Stopping him with a tap:** while John talks, a tap anywhere on the wall stops him: in a conversation it ends it, and
+anything he's saying on his own (an alert, Claude's news, the good-morning briefing) is cut off and dropped, with
+whatever was waiting to be said. On the dark night screen one tap stops him and wakes the wall. A ringing alarm keeps
+its own Stop and Snooze buttons.
+
 **Muting the microphone:** tap **Mic** beside **Cards** on the wall and it turns red, **Mic off**: John can't be
 woken by "Hey John" at all until you tap it again (a "stop" to a ringing alarm still works). Muting during a
 conversation ends it. It stays as set through restarts, and Claude (the `mute_john` tool) and the phone
