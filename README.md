@@ -220,7 +220,9 @@ John is Nestor's voice assistant. Call him in any of these ways, and he answers 
 
 John is warm and a little film-noir, keeps his answers to a sentence or two, only answers what you asked, and now
 and then calls you sir, boss, chief, pal, ace, partner, friend or Mister K. After an answer, he listens for about 5
-seconds for a follow-up without "Hey John". Say "stop" or "never mind" to end. You'll hear:
+seconds for a follow-up without "Hey John". Say "stop" or "never mind" to end: a short phrase with "never mind" or
+"forget it" in it ("oh never mind", "never mind John") ends things in silence, with no tone. On the board, saying
+"never mind" or "forget it" over him while he answers cuts him off. You'll hear:
 - a short word in his own voice when he's listening ("Yes boss?", "Go on.", a different one each time);
 - a falling tone when he's got it;
 - "Didn't catch that boss." (or similar) if he heard too little, like a stray "the"; then he listens again;

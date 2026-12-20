@@ -26,7 +26,7 @@ LIVE_END = "end"  # Queued when the recording is over: the words are wanted
 LIVE_DROP = "drop"  # Queued when the words aren't wanted after all
 # Words John hears often that a speech model might otherwise spell wrong
 KEYWORDS = ["John", "Nestor", "Datebook", "NJ Transit", "New Brunswick", "Penn Station", "Govee", "Spotify", "snooze",
-            "foil"]
+            "foil", "never mind"]
 log = logging.getLogger(__name__)
 
 # faster-whisper with one of its models (e.g. "small.en"); writes punctuation, so "..., John" can be told apart
