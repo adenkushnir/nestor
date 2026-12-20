@@ -37,13 +37,16 @@ html.pc, html.pc * { cursor: default !important; }
 .gap { position: absolute; left: 0; top: 0; width: 470px; height: 334px; pointer-events: none; }
 .flash { background: #fff; opacity: 0; }
 .latedim { background: #000; opacity: 0; transition: opacity 1.2s; }
+/* Glass panels: their tint over the baked frost (frost.js), a blurred copy of the scene lined up behind each one */
 .glass { position: relative; border-radius: 14px; border: 1px solid var(--edge); overflow: hidden;
-  background-color: rgba(var(--tint), 0.66); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  background-color: transparent;
+  background-image: linear-gradient(rgba(var(--tint), 0.66), rgba(var(--tint), 0.66)), var(--frost, none);
+  background-size: auto, 800px 500px; background-position: 0 0, var(--frost-at, 0 0); background-repeat: no-repeat;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.18); }
 .glass::before { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 42%); }
 .glass > * { position: relative; }
-.lite .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background-color: rgba(var(--tint), 0.9); }
+.lite .glass { background-image: none; background-color: rgba(var(--tint), 0.9); }
 .pad { padding: 9px 11px; }
 .label { display: inline-block; font-size: 11px; letter-spacing: 0.9px; font-weight: 700; text-transform: uppercase;
   color: var(--label); background: rgba(10, 30, 52, 0.55); border-radius: 999px; padding: 2px 9px; max-width: 100%;
@@ -148,7 +151,7 @@ html.pc, html.pc * { cursor: default !important; }
 .bigview { position: absolute; inset: 0; z-index: 15; display: none; background: rgba(0, 0, 0, 0.35); }
 .bigview.open { display: block; }
 .bigcard { position: absolute; left: 10px; right: 10px; top: 10px; bottom: 10px; display: flex; flex-direction: column;
-  padding: 12px 14px; backdrop-filter: none; -webkit-backdrop-filter: none; background-color: rgba(var(--tint), 0.9); }
+  padding: 12px 14px; background-image: none; background-color: rgba(var(--tint), 0.9); }
 .bighead { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .bigtitle { font-size: 20px; font-weight: 700; }
 .bigclose { font-size: 12px; color: var(--muted); }
@@ -305,6 +308,7 @@ html.pc, html.pc * { cursor: default !important; }
 <script src="screen/fit.js"></script>
 <script src="screen/demo-clock.js"></script>
 <script src="screen/scene.js"></script>
+<script src="screen/frost.js"></script>
 <script src="screen/cardkit.js"></script>
 <script src="screen/cardtypes.js"></script>
 <script src="screen/office.js"></script>
