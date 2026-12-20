@@ -1,6 +1,8 @@
 # Tests for the wall's gaming screen on Nestor's side: it opens and closes like the office, John can open it by
 # name, and it copies what the wall strip shows without ever changing the lights
 # (run with: .venv/Scripts/python -m unittest discover tests)
+import os
+import tempfile
 import time
 import unittest
 from types import SimpleNamespace
@@ -117,6 +119,24 @@ class GamingViewTest(unittest.TestCase):
         self.assertEqual((reply["on"], reply["brightness"], reply["colors"][7]), (True, 55, "#00ff00"))
         with mock.patch("nestor.govee.lights", None):
             self.assertEqual(client.get("/lights/strip").get_json(), {"found": False})
+
+class GamingClipsTest(unittest.TestCase):
+    # The wall lists the GIFs in data/gaming-clips/ (only clip files) and loads each one; no folder means no clips
+    def test_clips(self):
+        from nestor import server
+        with mock.patch("nestor.server.load_secrets", return_value={}):  # no train account: nothing goes online
+            app = server.create_app(SimpleNamespace(listeners=[]), {})
+        client = app.test_client()
+        with tempfile.TemporaryDirectory() as folder:
+            # Two clips and a stray note
+            for name, data in (("b.webp", b"RIFF"), ("a.gif", b"GIF89a"), ("notes.txt", b"hi")):
+                with open(os.path.join(folder, name), "wb") as file:
+                    file.write(data)
+            with mock.patch("nestor.server.GAMING_CLIPS_DIR", folder):
+                self.assertEqual(client.get("/gaming/clips").get_json(), {"clips": ["a.gif", "b.webp"]})
+                self.assertEqual(client.get("/gaming/clips/a.gif").data, b"GIF89a")
+            with mock.patch("nestor.server.GAMING_CLIPS_DIR", os.path.join(folder, "missing")):
+                self.assertEqual(client.get("/gaming/clips").get_json(), {"clips": []})
 
 if __name__ == "__main__":
     unittest.main()

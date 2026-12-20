@@ -29,6 +29,7 @@ from nestor.announcer import read_history
 from nestor.briefing import DAYS
 from nestor.briefing import build_briefing
 from nestor.config import CACHE_DIR
+from nestor.config import DATA_DIR
 from nestor.config import load_secrets
 from nestor.john_tools import JohnTools
 from nestor.john_tools import connector_tool_definitions
@@ -46,6 +47,8 @@ LIVE_CHECK_SECONDS = 2  # The wall's live feed also looks for changes nobody ann
 LOCAL_ADDRESSES = ("127.0.0.1", "::1")
 PAGES_DIR = os.path.join(os.path.dirname(__file__), "pages")  # Web pages Nestor shows, like the wall screen's
 WALL_DIR = os.path.join(PAGES_DIR, "wall")  # The wall display's page, pictures and fonts
+GAMING_CLIPS_DIR = os.path.join(DATA_DIR, "gaming-clips")  # The gaming screen's GIFs (never committed)
+CLIP_TYPES = (".gif", ".webp", ".mp4", ".webm")
 log = logging.getLogger(__name__)
 
 # Read the request's JSON object or form fields; returns (payload, error response or None). Bodies that aren't UTF-8
@@ -649,6 +652,19 @@ def create_app(announcer, settings):
         except ValueError as problem:
             return jsonify(error=str(problem)), 400
         return jsonify(office.office_state())
+
+    # The GIFs the gaming screen's monitors play, from data/gaming-clips/ (copied there, never committed): {"clips":
+    # [file names]}
+    @app.get("/gaming/clips")
+    def gaming_clips():
+        found = sorted(name for name in os.listdir(GAMING_CLIPS_DIR)
+                       if name.lower().endswith(CLIP_TYPES)) if os.path.isdir(GAMING_CLIPS_DIR) else []
+        return refuse_unpaired() or jsonify(clips=found)
+
+    # One of the gaming screen's GIFs
+    @app.get("/gaming/clips/<path:file_name>")
+    def gaming_clip(file_name):
+        return refuse_unpaired() or send_from_directory(GAMING_CLIPS_DIR, file_name, max_age=86400)
 
     # A picture downloaded for a card (only this machine, the wall, and paired devices)
     @app.get("/wall/card-image/<path:file_name>")
