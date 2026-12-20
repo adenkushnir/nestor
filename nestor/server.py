@@ -15,6 +15,7 @@ from nestor import health
 from nestor import mic_mute
 from nestor import repair
 from nestor import datebook
+from nestor import govee
 from nestor import office
 from nestor import reminders
 from nestor import routines
@@ -319,6 +320,13 @@ def create_app(announcer, settings):
         else:
             state = dict(spotify.describe_player(None), signed_in=False)
         return refuse_unpaired() or jsonify(state)  # Only this machine (the wall screen) and a paired phone may look
+
+    # What the wall strip shows right now, for the wall's gaming screen to copy (it only reads, never changes the
+    # lights): {"on", "brightness", "colors" (one "#rrggbb" per segment), "animating"}; {"found": false} without one
+    @app.get("/lights/strip")
+    def strip_look():
+        look = govee.lights.strip_look() if govee.lights else None
+        return refuse_unpaired() or jsonify(look if look else {"found": False})
 
     # Sign Nestor in to Spotify: open http://127.0.0.1:8765/spotify/login in a browser on this PC
     @app.get("/spotify/login")

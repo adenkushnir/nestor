@@ -39,7 +39,8 @@ WALL_ACTIONS = ("open", "close", "flip_trains", "trains_from", "list", "week", "
                 "dim", "bright", "hide", "unhide", "keep_on", "undo", "whats_on")
 WALL_SCREENS = {"week": "week", "weather": "weather", "fencing": "fencing", "men's foil": "fencing", "foil": "fencing",
                 "trip": "trip", "lists": "lists", "trains": "trains", "playing": "playing", "music": "playing",
-                "office": "office", "john's office": "office"}
+                "office": "office", "john's office": "office", "gaming": "gaming", "gaming screen": "gaming",
+                "loft": "gaming", "gaming loft": "gaming"}
 RAIL_NAMES = {"later today": "later", "later": "later", "trains": "trains", "men's foil": "foil", "foil": "foil",
               "fencing": "foil", "music": "music", "now playing": "music"}
 # What a rule for John is made of: its category, words and when it applies (empty fields: any time)
@@ -242,9 +243,11 @@ def tool_definitions():
              "(today in full and the next 6 days), the weather (the next 12 hours in words), men's foil this week, "
              "the trip to their next plan (leave time, walk, train, station, flight), their lists (bills, "
              "assignments, trips and packages), the trains both ways, what's playing, or your own office (a noir "
-             "scene of you at your desk that shows what Claude Code is doing on the PC); close closes it. It closes "
-             "by itself after 30 seconds, except the office, which stays until its door is tapped or it's closed. Use "
-             "it when asked to show something on the wall or screen.",
+             "scene of you at your desk that shows what Claude Code is doing on the PC), or the gaming screen (your "
+             "loft in the glass city, for when the user games: it never changes the lights); close closes it. It "
+             "closes by itself after 30 seconds, except the office and the gaming screen, which stay until they're "
+             "closed (the gaming screen also at the wall's dark-screen time). Use it when asked to show something on "
+             "the wall or screen, and for 'open the gaming screen' or 'I'm done gaming' (close).",
              {"view": {"type": "string", "enum": list(wall_live.WALL_VIEWS)}}),
         tool("show_trip", "Open one of the user's trips on the wall display: its whole-trip card (every day's steps, "
              "the next flight's status, booking codes, when to leave). Use it for 'show my Chicago trip', 'what's my "
@@ -253,7 +256,8 @@ def tool_definitions():
              {"which": {"type": "string", "description": "Words of the trip's name, like 'Chicago'; empty for the "
                                                          "next trip"}}),
         tool("wall_control", "Work the wall display like a finger would, and more (anything a tap can do): open a "
-             "screen (target: week, weather, fencing, trip, lists, trains, playing, office), close what's open, "
+             "screen (target: week, weather, fencing, trip, lists, trains, playing, office, gaming), close what's "
+             "open, "
              "flip_trains "
              "(the Trains screen to the way back, or back again), trains_from (target: a station; the Trains screen "
              "for it), list (target: bills, assignments, trips, packages, or all), week (target: next or this), "
