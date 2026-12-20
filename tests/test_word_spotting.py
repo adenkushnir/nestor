@@ -7,22 +7,28 @@ from types import SimpleNamespace
 from nestor import john as john_module
 from nestor import speech_to_text
 
-# A stand-in for VoskSpotter: answers each frame from a script, and finish() with the finished words
+# A stand-in for VoskSpotter: answers each frame from a script, and finish() with the finished words. raw is what
+# Vosk heard with "[unk]" for other words (the words themselves unless given)
 class FakeSpotter:
-    # Remember the script of (finished, words) answers and the finished words
-    def __init__(self, answers, finished_words=""):
+    # Remember the script of (finished, words) answers, the finished words and the raw words
+    def __init__(self, answers, finished_words="", raw=None):
         self.answers = list(answers)
         self.finished_words = finished_words
+        self.given_raw = raw
+        self.raw = ""
         self.resets = 0
         self.finishes = 0
 
     # The next scripted answer (the last one repeats)
     def feed(self, samples):
-        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        finished, words = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        self.raw = words if self.given_raw is None else self.given_raw
+        return finished, words
 
     # The scripted finished words
     def finish(self):
         self.finishes += 1
+        self.raw = self.finished_words if self.given_raw is None else self.given_raw
         return self.finished_words
 
     # Count fresh starts
@@ -107,6 +113,31 @@ class SpottingTest(unittest.TestCase):
         self.assertIsNone(rest)
         self.assertEqual(spotter.finishes, 0)
 
+    # "Hey John" in the middle of other talk (the TV) doesn't call him, and listening starts afresh
+    def test_mid_talk_is_ignored(self):
+        spotter = FakeSpotter([(True, "hey john")], raw="[unk] [unk] hey john")
+        john = make_john(spotter, [True])
+        with self.assertLogs("nestor.john", level="INFO") as logged:
+            rest, frames = run_frames(john, 5)
+        self.assertIsNone(rest)
+        self.assertGreater(spotter.resets, 0)
+        self.assertIn("mid-talk (spotted: [unk] [unk] hey john)", logged.output[0])
+
+    # One word before it (like "um") still calls him, and the log says what was spotted
+    def test_one_word_before_is_fine(self):
+        spotter = FakeSpotter([(True, "hey john")], raw="[unk] hey john")
+        john = make_john(spotter, [True])
+        john.first_words = None
+        with self.assertLogs("nestor.john", level="INFO") as logged:
+            self.assertTrue(john.heard_wake_word([0] * 1280, []))
+        self.assertIn("(spotted: [unk] hey john)", logged.output[-1])
+
+    # Other words are counted only before the wake phrase
+    def test_words_before_wake(self):
+        self.assertEqual(john_module.words_before_wake("hey john"), 0)
+        self.assertEqual(john_module.words_before_wake("[unk] hey john [unk] [unk]"), 1)
+        self.assertEqual(john_module.words_before_wake("[unk] [unk] good morning john"), 2)
+
     # After missed audio (a conversation), word-spotting starts afresh
     def test_gap_starts_afresh(self):
         spotter = FakeSpotter([(False, "")])
@@ -147,6 +178,7 @@ class VoskSpotterTest(unittest.TestCase):
     def test_words_without_unk(self):
         self.assertEqual(FakeRecognizer.made[0], ["hey john", "[unk]"])
         self.assertEqual(self.spotter.feed([0, 0]), (False, "hey john"))
+        self.assertEqual(self.spotter.raw, "hey john [unk]")
         self.assertEqual(self.spotter.finish(), "hey john")
 
     # A fresh recognizer is made only after audio was fed

@@ -36,6 +36,7 @@ BASE_MODELS = ["hey_jarvis"]  # Fetching any built-in model also brings openWake
 WAKE_PHRASE_SECONDS = 8  # The longest phrase checked for "Hey John" (long enough for a command in the same breath)
 SILENCE_SECONDS = 0.8  # This long without speech after speaking ends the recording
 MIN_SPEECH_SECONDS = 0.08  # One frame the detector is sure is a voice: enough for "no" or "stop"
+GLOW_AFTER_SPEECH_SECONDS = 0.24  # How much voice John hears before the lights glow (a false wake leaves them alone)
 FIRST_WAIT_SECONDS = 6  # After "Hey John", how long to wait for you to start talking
 MAX_RECORD_SECONDS = 15
 LOOKING_SECONDS = 15  # After showing a look on the lights, how long John waits for what you think of it
@@ -57,6 +58,8 @@ CLIP_TIMEOUT_SECONDS = 8  # The longest John waits for a clip ("Yes boss?") to f
 # The phrases Vosk's word-spotting listens for on the board (everything else it hears is "[unk]")
 SPOT_PHRASES = ["hey john", "hi john", "okay john", "hey john good morning", "hey john goodnight", "good morning john",
                 "morning john", "goodnight john", "good night john", "night john", "start my day john"]
+WAKE_FIRST_WORDS = {phrase.split()[0] for phrase in SPOT_PHRASES}  # The words a wake phrase can start with
+MAX_WORDS_BEFORE_WAKE = 1  # Other words word-spotting may hear just before "Hey John" (like "um"); more is talk (the TV)
 SPOT_QUIET_SECONDS = 0.3  # After word-spotting hears "Hey John", this much quiet means you've stopped
 SPOT_GAP_SECONDS = 0.3  # Audio missing for longer than this (a conversation, the speaker talking) starts it afresh
 TALK_OVER_PHRASES = ["never mind", "forget it"]  # Said over John while he answers, these cut him off (on the board)
@@ -87,6 +90,18 @@ log = logging.getLogger(__name__)
 # What was said without the wake phrase, which sometimes ends up in the recording ("What time is it? Hey John")
 def without_wake_phrase(heard):
     return " ".join(WAKE_PHRASE.sub(" ", heard).split()).strip(" ,")
+
+# How many other words word-spotting heard before the wake phrase ("[unk] [unk] hey john" is 2: it was heard mid-talk)
+def words_before_wake(raw):
+    before = 0
+
+    # Each word until the one a wake phrase starts with
+    for word in raw.split():
+        # The wake phrase starts here
+        if word in WAKE_FIRST_WORDS:
+            break
+        before += word == "[unk]"
+    return before
 
 # True if the words say something: at least one word that isn't a stray filler like "the" or "um"
 def says_something(heard):
@@ -160,6 +175,9 @@ def wake_word_model(settings):
 
 # The Hey John listener, running in the background for the life of the service
 class John:
+    glow_waiting = False  # True in a conversation until the lights' glow starts (once you start talking)
+    spotted = ""  # What word-spotting heard for the last wake, with "[unk]" for other words (for the log)
+
     # Keep what John needs and start listening in the background
     def __init__(self, announcer, settings, secrets):
         self.announcer = announcer
@@ -311,14 +329,15 @@ class John:
         # Not "Hey John": ignored (and not logged, as it's just people talking)
         if rest is None:
             return False
+        spotted = f" (spotted: {self.spotted})" if self.spotter else ""  # What word-spotting heard, for the log
 
         # Only a morning or night greeting said with his name is done at once; anything else said in the same breath
         # is left out, and he says his word and listens
         if rest and routine_for(rest):
             self.first_words = rest
-            log.info("Heard \"Hey John\" and: %r", rest)
+            log.info("Heard \"Hey John\" and: %r%s", rest, spotted)
         else:
-            log.info("Heard \"Hey John\"%s", f" (left out {rest!r})" if rest else "")
+            log.info("Heard \"Hey John\"%s%s", f" (left out {rest!r})" if rest else "", spotted)
         return True
 
     # Word-spotting on one frame: what was asked with "Hey John" ("" if nothing), or None until he's called. Once
@@ -344,9 +363,16 @@ class John:
                 return None
             words = self.spotter.finish()
         rest = after_wake_words(words, plain=True)
+        mid_talk = rest is not None and words_before_wake(self.spotter.raw) > MAX_WORDS_BEFORE_WAKE
 
-        # Called: the next phrase starts afresh
-        if rest is not None:
+        # "Hey John" in the middle of other talk (the TV, a conversation) isn't for him
+        if mid_talk:
+            log.info("Not woken by \"Hey John\" heard mid-talk (spotted: %s)", self.spotter.raw)
+            rest = None
+
+        # Called, or heard mid-talk: the next phrase starts afresh
+        if rest is not None or mid_talk:
+            self.spotted = self.spotter.raw
             self.spotter.reset()
             self.wake_speech.reset_states()
             self.spot_quiet = 0.0
@@ -364,9 +390,12 @@ class John:
             self.announcer.interrupt()
         self.announcer.start_talk()  # Alerts and Claude's news wait until you've finished talking
 
-        # The lights glow aqua while John listens and thinks (the wall shows it too)
-        if govee.lights:
-            govee.lights.start_glow()
+        # The lights glow aqua while John listens and thinks (the wall shows it too): at once for a tapped card's
+        # question, otherwise once you start talking, so a false wake leaves them alone
+        if asked:
+            self.start_glow()
+        else:
+            self.glow_waiting = not first_words  # A greeting's routine sets the lights itself
         wall_live.set_john("listening")
         self.cancelled.clear()
         card_types.wants_john.clear()
@@ -394,6 +423,7 @@ class John:
             # Let ringing carry on
             if timers.scheduler:
                 timers.scheduler.paused.clear()
+            self.glow_waiting = False  # Too late for the glow to start now
 
             # The lights go back to what they showed
             if govee.lights:
@@ -584,6 +614,12 @@ class John:
         if govee.lights:
             govee.lights.fade_glow(seconds)
 
+    # Start the lights' aqua glow (nothing if it's on already or a signal is playing)
+    def start_glow(self):
+        # Only with lights
+        if govee.lights:
+            govee.lights.start_glow()
+
     # Say a line while a longer answer is on its way ("One sec chief."); the thinking taps if it can't be made
     def say_thinking_line(self):
         # The speech service may be unreachable for a moment
@@ -730,6 +766,11 @@ class John:
                 quiet_seconds = 0.0
             else:
                 quiet_seconds += FRAME_SECONDS
+
+            # You're really talking to John now: the lights start glowing (once a conversation)
+            if self.glow_waiting and speech_seconds >= GLOW_AFTER_SPEECH_SECONDS:
+                self.glow_waiting = False
+                self.start_glow()
 
             # Once speech has started, live hearing gets the moment before it and then each frame as it comes
             if live and speech_seconds > 0:
