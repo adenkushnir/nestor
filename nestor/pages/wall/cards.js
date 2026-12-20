@@ -1345,7 +1345,7 @@ function runCommand(command) {
   }
 }
 
-// Stop John wherever he is in a conversation (a tap anywhere while he listens, thinks or talks)
+// Stop John wherever he is in a conversation, or whatever he's saying on his own (a tap anywhere while he talks)
 async function stopJohn() {
   // A failed call says so rather than nothing
   try {
@@ -1384,17 +1384,25 @@ function onTap(event) {
     return;
   }
 
-  // A tap on the dark screen shows the wall for 30 seconds; while John is busy any tap stops him; otherwise the office's
-  // own taps (a card over the office keeps its own), a ring button, Close, a ⇄, a card that opens its screen, the hare
-  // (his office), or the night clock
+  // John in a conversation, or saying something on his own (an alert, Claude's news, the briefing; a ringing alarm
+  // keeps its own Stop and Snooze)
+  const talking = wall.john !== "idle" || (live.speaking && !live.ringing);
+
+  // A tap on the dark screen shows the wall for 30 seconds (and stops him if he's talking); while John talks any tap
+  // stops him; otherwise the office's own taps (a card over the office keeps its own), a ring button, Close, a ⇄, a
+  // card that opens its screen, the hare (his office), or the night clock
   if (isOff()) {
+    // One tap both stops him and wakes the screen
+    if (talking) {
+      stopJohn();
+    }
     wokeUntil = Date.now() + WAKE_SECONDS * 1000;
     drawTweaks();
   } else if (mic) {
     flipMic();
   } else if (typeTap(event)) {
     return;  // the card types' taps answer John rather than stop him
-  } else if (wall.john !== "idle") {
+  } else if (talking) {
     stopJohn();
   } else if (officeShowing() && !event.target.closest("#cardlayer .cardbox")) {
     officeTap(event);

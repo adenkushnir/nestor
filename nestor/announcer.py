@@ -241,6 +241,16 @@ class Announcer:
             done.finish("interrupted")
         self.speaker.interrupted.set()
 
+    # Stop whatever is being said now (an alert, Claude's news, the briefing), dropping the rest of it and anything
+    # waiting to be said; by says who stopped it, for the log. Returns True if something was playing or waiting.
+    def stop_speaking(self, by="the wall"):
+        # Nothing to stop
+        if not self.busy():
+            return False
+        log.info("Stopped what Nestor was saying, from %s", by)
+        self.interrupt()
+        return True
+
     # Speak an alert now, or hold it during quiet hours; source says where it came from ("github", "reminder",
     # "datebook", ...). expires ("2026-11-17T18:40:00") drops it if it can't be spoken by then, and key skips repeats.
     # Returns what happened: "spoken", "held", "dropped" or "repeat". With wait_seconds, a spoken alert is waited on
