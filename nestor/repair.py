@@ -18,6 +18,7 @@ from nestor import card_types
 from nestor import datebook
 from nestor import govee
 from nestor import health
+from nestor import mic_mute
 from nestor import spotify
 from nestor import study
 from nestor import timers
@@ -307,7 +308,8 @@ def john_status(now):
     if not settings().get("john", True):
         return status("off", note="john: false in config.yaml")
     elif module and module.current:
-        return status("ok", note="listening for Hey John")
+        listening = "muted: not listening for Hey John" if mic_mute.muted() else "listening for Hey John"
+        return status("ok", note=listening)
     elif starting:
         return status("ok", note="still loading (it takes a minute or two after a start)")
     missing = module.missing_setup(settings(), load_secrets()) if module else []

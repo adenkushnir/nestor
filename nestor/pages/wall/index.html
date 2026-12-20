@@ -285,6 +285,10 @@ html.pc, html.pc * { cursor: default !important; }
 .cardchip { display: inline-block; margin-top: 8px; margin-right: 6px; padding: 4px 12px; border-radius: 999px;
   font-size: 13px; font-weight: 700; color: #fff; background: rgba(8, 20, 36, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.4); text-shadow: none; }
+.micchip svg { width: 14px; height: 14px; margin: -2px 5px 0 -2px; vertical-align: middle; fill: none;
+  stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.micchip.muted { background: linear-gradient(180deg, #e2475b, #b3263a); border-color: rgba(255, 190, 190, 0.6);
+  box-shadow: 0 0 11px rgba(226, 71, 91, 0.55); }
 .ctiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .ctile { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-height: 86px;
   padding: 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.18); border-top: 3px solid var(--k);

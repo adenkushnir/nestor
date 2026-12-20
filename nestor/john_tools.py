@@ -13,6 +13,7 @@ from nestor import govee
 from nestor import john_rules
 from nestor import journeys
 from nestor import memory
+from nestor import mic_mute
 from nestor import radio_voice
 from nestor import reminders
 from nestor import routines
@@ -365,6 +366,10 @@ def connector_tool_definitions():
              "his normal voice (only the sound changes, never his words). Remembered through restarts. He says one "
              "short line in the new voice so Aden hears it took (held until morning in the sleeping period).",
              {"on": {"type": "boolean", "description": "true for the radio voice, false for his normal voice"}}),
+        tool("mute_john", "Mute or unmute John's microphone. While muted he can't be woken by \"Hey John\" at all "
+             "(saying \"stop\" to a ringing alarm still works); it stays as set until it's switched back, from here, "
+             "the wall's Mic button or the phone.",
+             {"muted": {"type": "boolean", "description": "true to mute, false to let him hear again"}}),
         tool("home_status", "The time at home, whether the sleeping period is on, whether the phone is home, and "
              "what's ringing."),
         tool("card_preview", "Claude Desktop only: draw wall cards before they go up, with the wall's own drawing "
@@ -618,6 +623,8 @@ class JohnTools:
             radio_voice.set_style("radio" if arguments["on"] else "normal")
             line = "Back on the wireless." if arguments["on"] else "Normal voice it is."
             return json.dumps({"voice": radio_voice.style(), "said": self.announcer.alert(line, "claude")})
+        elif name == "mute_john":
+            return json.dumps({"muted": mic_mute.set_muted(arguments["muted"], "Claude")})
         elif name == "home_status":
             return self.context(datetime.datetime.now(), first_turn=False)
         elif name in ("health", "logs", "refresh", "restart", "config_check", "clear_cache"):

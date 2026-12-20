@@ -9,6 +9,7 @@ import datetime
 import os
 import threading
 from nestor import health
+from nestor import mic_mute
 from nestor import office
 from nestor import study
 from nestor import timers
@@ -247,7 +248,8 @@ def live_state(announcer, now=None):
         elif not first_alarm and rings - now <= datetime.timedelta(hours=ALARM_AHEAD_HOURS):
             first_alarm = f"{rings.hour % 12 or 12}:{rings.minute:02d} {'AM' if rings.hour < 12 else 'PM'}"
     ringing = data["ringing"]
-    return {"john": john_state, "john_window": john_window, "ringing": ring_card(ringing, now) if ringing else None,
+    return {"john": john_state, "john_window": john_window, "muted": mic_mute.muted(),
+            "ringing": ring_card(ringing, now) if ringing else None,
             "sleeping": bool(announcer.quiet_hours.is_quiet()), "alarm": first_alarm, "timers": chips,
             "big": big_request, "commands": commands, "study": study.wall_state(now), "tweaks": tweaks(now),
             "office": office.office_state(now), "cards": card_types.wall_state(now),
@@ -258,3 +260,4 @@ def live_state(announcer, now=None):
 timers.listeners.append(poke)
 study.listeners.append(poke)
 office.listeners.append(poke)
+mic_mute.listeners.append(poke)

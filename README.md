@@ -231,6 +231,11 @@ seconds for a follow-up without "Hey John". Say "stop" or "never mind" to end: a
   that time runs out;
 - a low tone if something went wrong.
 
+**Muting the microphone:** tap **Mic** beside **Cards** on the wall and it turns red, **Mic off**: John can't be
+woken by "Hey John" at all until you tap it again (a "stop" to a ringing alarm still works). Muting during a
+conversation ends it. It stays as set through restarts, and Claude (the `mute_john` tool) and the phone
+(`POST /john/mute` with `{"muted": true}` or `false`) can switch it too.
+
 For music, see [Spotify](#spotify); for lights, see [Govee lights](#govee-lights).
 
 ### John's rules
