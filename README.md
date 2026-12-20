@@ -361,10 +361,11 @@ lights by itself when it starts. Turn them off for Nestor with `govee: false` in
 **What the lights do by themselves:**
 - **Alerts:** a white flash when an alert is spoken. A Datebook leave-by gets an amber pulse, and "leave now" gets
   red flashes. Afterwards the lights go back to exactly what they were showing, mood included.
-- **John:** they glow Datebook's aqua while John listens and thinks.
+- **John:** they glow Datebook's aqua while John listens and thinks, from the moment you start talking (a "Hey John"
+  with nothing said after it leaves the lights alone).
 - Alerts and John's glow use the `signal_lights` group (every light if it's empty), e.g. just the wall.
 - **Good morning:** a 2-minute sunrise on every light, from dim candle orange to bright daylight, while the day
-  ahead is read.
+  ahead is read. Only from 4 AM until noon; at other times he reads the day and the lights stay as they are.
 - **Goodnight:** every light that's on fades out over a minute.
 
 **Groups:** name groups of lights in `config.yaml` by their device ids (Nestor logs them when it finds the lights):
@@ -383,12 +384,13 @@ its own mood at the same time, and setting one group takes only that group out o
 round the wall, a sliding gradient, your own frames), streamed to the strip 20 times a second over the Wi-Fi. Bulbs
 play the mood's usual effect. The format, with examples, is in [docs/animations.md](docs/animations.md).
 
-**Changes from other apps win:** before Nestor changes a light (each frame of a moving mood, each step of John's glow,
-an alert flash or the sunrise and goodnight fades), it first checks the light still shows what Nestor sent last;
-steady moods are checked every 1.5 seconds. If a light shows something else (you changed it in the Google Home or
-Govee app), Nestor leaves it alone and looks again; still different, and its group leaves the mood, glow, flash or fade
-within about a second and keeps what you set. The other group carries on. After the glow or a flash, lights you didn't
-touch go back to what they showed before. (A scene playing from the Govee app comes back as a still colour after the
+**Changes from other apps win:** before Nestor changes a light (each frame of a moving mood, or each step of the
+sunrise and goodnight fades), it first checks the light still shows what Nestor sent last; steady moods are checked
+every 1.5 seconds. If a light shows something else (you changed it in the Google Home or Govee app), Nestor leaves it
+alone and looks again; still different, and its group leaves the mood or fade within about a second and keeps what you
+set. The other group carries on. John's glow and alert flashes last only a few seconds and don't check (a strip still
+reports its old look for up to 0.6 s after a change, which looked like an app had changed it): afterwards the lights
+always go back to what they showed before. (A scene playing from the Govee app comes back as a still colour after the
 glow or a flash: Govee's LAN control can't restart scenes.)
 
 **By voice:**

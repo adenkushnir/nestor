@@ -612,12 +612,16 @@ class GoveeLights:
 
     # Look at lights Nestor is about to change, and return the ones it may change now. A light showing something
     # Nestor didn't send waits for a second look; showing it again, it was changed in another app (like Google Home or
-    # Govee), and the app wins: its group is let go.
-    def check_lights(self, ips):
+    # Govee), and the app wins: its group is let go. fading is True for the sunrise and goodnight fades, which check
+    # the lights they took; the mood player leaves those to them.
+    def check_lights(self, ips, fading=False):
         allowed = set(ips)
 
         # Each light that answered
         for ip, status in self.capture(ips, quick=True).items():
+            # A light the glow, a signal or a fade took while it was being looked at shows their colours, not the mood's
+            if ip in self.signalling and not fading:
+                continue
             self.checked[ip] = time.time()
 
             # Nestor's own frame resets the count; anything else adds to it and holds the light for now
@@ -655,7 +659,9 @@ class GoveeLights:
             tell("lights")
 
     # Play a short signal on the signal lights, then go back to what was showing (a mood picks up again by itself);
-    # skipped if another signal is playing. frames is a list of (colour, brightness, seconds).
+    # skipped if another signal is playing. frames is a list of (colour, brightness, seconds). It's over in a few
+    # seconds, so it doesn't look for changes made in another app: a strip still reports its old look for up to 0.6 s
+    # after a change, which looked like an app had taken it, and the lights were never put back.
     def signal(self, frames):
         ips = self.signal_ips()
 
@@ -666,16 +672,14 @@ class GoveeLights:
         # Always give the lights back, even if a command fails
         try:
             captured = self.take(ips)
-            allowed = ips
 
-            # Each step of the signal, then a look for changes made in another app before the next
+            # Each step of the signal on every signal light at once
             for color, brightness, seconds in frames:
-                # Every signal light at once (but not one an app has taken)
-                for ip in allowed:
+                # Every signal light
+                for ip in ips:
                     self.show(ip, color, brightness)
                 time.sleep(seconds)
-                allowed = self.check_lights(ips - self.released)
-            self.restore(self.unreleased(captured))
+            self.restore(captured)
         finally:
             self.hand_back(ips)
             self.busy.release()
@@ -694,10 +698,6 @@ class GoveeLights:
         captured = self.capture(set(ips) - self.mood_ips())
         self.expect_off = {ip for ip, status in captured.items() if not status.get("onOff")}
         return captured
-
-    # What capture() found, minus the lights changed in another app meanwhile (they keep what the app set)
-    def unreleased(self, captured):
-        return {ip: status for ip, status in captured.items() if ip not in self.released}
 
     # After a signal: the mood player sends those lights their frame again
     def hand_back(self, ips):
@@ -732,7 +732,8 @@ class GoveeLights:
         self.glow_stop.clear()
         threading.Thread(target=self.glow, name="govee-glow", daemon=True).start()
 
-    # The glow itself: a gentle aqua breathing until it's told to stop, then the lights go back
+    # The glow itself: a gentle aqua breathing until it's told to stop, then the lights go back. Like a signal, it
+    # doesn't look for changes made in another app (a strip's late report of its old look let it go by mistake).
     def glow(self):
         ips = self.signal_ips()
 
@@ -740,9 +741,8 @@ class GoveeLights:
         try:
             captured = self.take(ips)
             started = time.time()
-            allowed = ips
 
-            # Breathe until stopped, with a look for changes made in another app before each breath
+            # Breathe until stopped
             while not self.glow_stop.is_set():
                 level = 45 + 35 * (0.5 - 0.5 * math.cos(2 * math.pi * (time.time() - started) / 3))
                 fade = self.glow_fade
@@ -751,16 +751,14 @@ class GoveeLights:
                 if fade:
                     level *= max(0.03, 1 - (time.time() - fade[0]) / fade[1])
 
-                # Every signal light (but not one an app has taken)
-                for ip in allowed:
+                # Every signal light
+                for ip in ips:
                     self.show(ip, JOHN_COLOR, level)
                 self.glow_stop.wait(0.4)
-                allowed = self.check_lights(ips - self.released)
 
-            # Go back, unless something new (a mood, a colour) was set on these lights while glowing; lights changed in
-            # another app keep what the app set
+            # Go back, unless something new (a mood, a colour) was set on these lights while glowing
             if self.glow_restore:
-                self.restore(self.unreleased(captured))
+                self.restore(captured)
         finally:
             self.hand_back(ips)
             self.glowing = False
@@ -819,7 +817,7 @@ class GoveeLights:
                     for ip in allowed:
                         self.show(ip, kelvin_color(kelvin), 100 * share ** 1.6, kelvin)
                     time.sleep(2)
-                    allowed = self.check_lights(every_light - self.released)
+                    allowed = self.check_lights(every_light - self.released, fading=True)
             else:
                 steps = GOODNIGHT_SECONDS // 2
                 lit = {ip for ip, status in start.items() if status.get("onOff")}  # Lights already off stay off
@@ -832,7 +830,7 @@ class GoveeLights:
                         self.send(ip, "brightness", {"value": level})
                         self.remember_sent(ip, None, level)
                     time.sleep(2)
-                    allowed = self.check_lights(every_light - self.released)
+                    allowed = self.check_lights(every_light - self.released, fading=True)
                 self.power(False, every_light - self.released)
         finally:
             self.hand_back(every_light)

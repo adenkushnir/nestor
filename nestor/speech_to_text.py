@@ -77,6 +77,7 @@ class VoskSpotter:
         self.model = vosk_text.model
         self.grammar = json.dumps(list(phrases) + ["[unk]"])
         self.fed = False
+        self.raw = ""  # The last words given back, with "[unk]" for each other word heard (to tell talk around them)
         self.recognizer = self.vosk.KaldiRecognizer(self.model, SAMPLE_RATE, self.grammar)
 
     # Start afresh, forgetting the audio so far (only if any was fed)
@@ -92,12 +93,15 @@ class VoskSpotter:
 
         # Vosk ends a phrase at a pause on its own; until then the guess can still change
         if self.recognizer.AcceptWaveform(numpy.array(samples, dtype=numpy.int16).tobytes()):
-            return True, spotted_words(json.loads(self.recognizer.Result()).get("text", ""))
-        return False, spotted_words(json.loads(self.recognizer.PartialResult()).get("partial", ""))
+            self.raw = json.loads(self.recognizer.Result()).get("text", "")
+            return True, spotted_words(self.raw)
+        self.raw = json.loads(self.recognizer.PartialResult()).get("partial", "")
+        return False, spotted_words(self.raw)
 
     # The words since the last reset, finished now; starts afresh after
     def finish(self):
-        words = spotted_words(json.loads(self.recognizer.FinalResult()).get("text", ""))
+        self.raw = json.loads(self.recognizer.FinalResult()).get("text", "")
+        words = spotted_words(self.raw)
         self.fed = True
         self.reset()
         return words
