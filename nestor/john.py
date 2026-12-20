@@ -59,6 +59,11 @@ SPOT_PHRASES = ["hey john", "hi john", "okay john", "hey john good morning", "he
                 "morning john", "goodnight john", "good night john", "night john", "start my day john"]
 SPOT_QUIET_SECONDS = 0.3  # After word-spotting hears "Hey John", this much quiet means you've stopped
 SPOT_GAP_SECONDS = 0.3  # Audio missing for longer than this (a conversation, the speaker talking) starts it afresh
+TALK_OVER_PHRASES = ["never mind", "forget it"]  # Said over John while he answers, these cut him off (on the board)
+TALK_OVER_FRAMES = 3  # How many frames in a row word-spotting must hear one before he's cut off (0.24 s)
+NEVER_MIND = re.compile(r"\b(never ?mind|forget (about )?it)\b")
+CLIPPED_NEVER_MIND = {"remind", "mind", "re mind", "ever mind"}  # "Never mind" with its start cut off, said alone
+MAX_NEVER_MIND_WORDS = 5  # A longer phrase with "never mind" in it is probably a new question, for Claude
 WAKE_PHRASE = re.compile(r"\b(hey|hi|okay|ok),?\s+(john|jon|jarvis)\b[,.!?]*", re.IGNORECASE)
 # "Hey John" at the start of a phrase, with at most one word before it (like "um")
 WAKE_START = re.compile(r"^\W*(?:\w+\W+)?(hey|hi|okay|ok)\W+(john|jon)\b\W*", re.IGNORECASE)
@@ -86,6 +91,13 @@ def without_wake_phrase(heard):
 # True if the words say something: at least one word that isn't a stray filler like "the" or "um"
 def says_something(heard):
     return any(word not in FILLER_WORDS for word in re.findall(r"[\w']+", (heard or "").lower()))
+
+# True if what was said ends the conversation: a stop word on its own ("thanks"), "never mind" heard with its start
+# cut off ("remind" alone), or a short phrase with "never mind" or "forget it" in it ("oh never mind", "never mind John")
+def wants_to_stop(heard):
+    words = " ".join(re.sub(r"[^\w\s']", " ", (heard or "").lower()).split())
+    short_never_mind = bool(NEVER_MIND.search(words)) and len(words.split()) <= MAX_NEVER_MIND_WORDS
+    return words in STOP_WORDS or words in CLIPPED_NEVER_MIND or short_never_mind
 
 # If John was called, what was asked ("" if nothing more was said); None if he wasn't. He's called by "Hey John" at
 # the start (allowing one word before it, like "um"), by a short request ending in ", John", or by "good morning John"
@@ -209,6 +221,8 @@ class John:
                 self.spotter = None
             self.spot_quiet = 0.0  # How long word-spotting has heard no voice
             self.spot_fed_at = 0.0  # When word-spotting was last fed a frame
+            # Word-spotting for "never mind" said over John while he answers (the board only)
+            self.talk_over = VoskSpotter(self.wake_speech_to_text, TALK_OVER_PHRASES) if self.spotter else None
             rail = RailData(self.secrets.get("NJT_USERNAME"), self.secrets.get("NJT_PASSWORD"))
 
             # The demo shares one brain with its typed chat, so follow-ups carry over
@@ -466,7 +480,7 @@ class John:
             # morning / goodnight, without asking Claude
             if ringing and self.handle_ring_words(words):
                 return
-            elif words in STOP_WORDS:
+            elif wants_to_stop(words):
                 return
             elif not says_something(words):
                 misses += 1
@@ -511,7 +525,7 @@ class John:
 
             # Speak the answer (some tools, like goodnight, speak for themselves) and wait until it's done
             if answer:
-                self.announcer.say(answer, with_chime=False).wait(ANSWER_TIMEOUT_SECONDS)
+                self.speak_answer(answer)
             self.wait_for_quiet_speaker()
 
             # Stopped while talking: no follow-up
@@ -615,6 +629,34 @@ class John:
         else:
             return False
 
+    # Say the answer and wait until it's done; on the board, word-spotting listens over him meanwhile, and "never mind"
+    # or "forget it" cuts him off (the conversation then ends with nothing more said)
+    def speak_answer(self, answer):
+        done = self.announcer.say(answer, with_chime=False)
+
+        # Without word-spotting (the PC) he just talks
+        if not self.talk_over:
+            done.wait(ANSWER_TIMEOUT_SECONDS)
+            return
+        gives_up = time.time() + ANSWER_TIMEOUT_SECONDS
+        heard_frames = 0
+        self.talk_over.reset()
+        self.recorder.start()
+
+        # Listen over him until he's done: a "never mind" heard for long enough cuts him off, and he says nothing more
+        while not done.is_set() and time.time() < gives_up and not self.cancelled.is_set():
+            finished, words = self.talk_over.feed(self.recorder.read())
+            whole_phrase = any(phrase in words for phrase in TALK_OVER_PHRASES)  # not just "mind" from his "remind"
+            heard_frames = heard_frames + 1 if whole_phrase else 0
+
+            # Cut off: the speaker stops and the conversation ends quietly
+            if (finished and whole_phrase) or heard_frames >= TALK_OVER_FRAMES:
+                log.info("Told %r while talking, so he stopped", words)
+                self.cancelled.set()
+                self.announcer.interrupt()
+                break
+        self.recorder.stop()
+
     # Wait until the speaker has finished everything queued (like a briefing a tool started), so John doesn't hear it
     # and answer the speaker instead of you
     def wait_for_quiet_speaker(self):
@@ -639,7 +681,10 @@ class John:
             # Words heard (more than a stray "the"), nobody spoke, or out of time: stop listening
             if says_something(heard) or not samples or time.time() >= ends:
                 self.recorder.stop()
-                play_sound(self.announcer, "done")
+
+                # The "got it" tone, except for "never mind" and the like, which end things in silence
+                if not wants_to_stop(heard):
+                    play_sound(self.announcer, "done")
                 log.info("Heard: %r", heard)
                 return heard if samples else None
 
