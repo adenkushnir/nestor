@@ -685,9 +685,11 @@ def create_app(announcer, settings):
     def mute_state():
         return refuse_unpaired() or jsonify(muted=mic_mute.muted())
 
-    # Mute or unmute John's microphone: {"muted": true or false}, from the wall's Mic button or the phone
+    # Mute or unmute John's microphone: {"muted": true or false}, from the wall's Mic button or the phone; muting
+    # also ends a conversation he's in
     @app.post("/john/mute")
     def mute_john():
+        from nestor import john  # Imported here only: John's libraries load slowly, and only the full service has him
         refused = refuse_unpaired()
         body, problem = read_body()
 
@@ -697,7 +699,12 @@ def create_app(announcer, settings):
         elif not isinstance(body.get("muted"), bool):
             return jsonify(error='send {"muted": true} or {"muted": false}'), 400
         by = "the wall" if request.remote_addr in LOCAL_ADDRESSES else "the phone"
-        return jsonify(muted=mic_mute.set_muted(body["muted"], by))
+        muted = mic_mute.set_muted(body["muted"], by)
+
+        # He stops at once when muted mid-conversation
+        if muted and john.current:
+            john.current.cancel()
+        return jsonify(muted=muted)
 
     # Stop John (a tap anywhere on the wall): a conversation ends, or else whatever he's saying on his own (an alert,
     # Claude's news, the briefing) stops and is dropped. A ringing alarm keeps its own Stop and Snooze. Answers

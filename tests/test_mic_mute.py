@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 from nestor import john as john_module
 from nestor import john_tools
@@ -54,6 +55,20 @@ class MicMuteTest(unittest.TestCase):
         names = [tool["name"] for tool in john_tools.connector_tool_definitions()]
         self.assertIn("mute_john", names)
         self.assertNotIn("mute_john", [tool["name"] for tool in john_tools.tool_definitions()])
+
+    # Muting from the wall or the phone ends a conversation he's in; unmuting leaves him be
+    def test_mute_ends_conversation(self):
+        from nestor import server
+        stopped = []
+        current = SimpleNamespace(cancel=lambda: stopped.append("stopped"))
+        with mock.patch("nestor.server.load_secrets", return_value={}):  # no train account: nothing goes online
+            app = server.create_app(SimpleNamespace(listeners=[]), {})
+        with mock.patch("nestor.john.current", current):
+            client = app.test_client()
+            self.assertEqual(client.post("/john/mute", json={"muted": True}).get_json(), {"muted": True})
+            self.assertEqual(stopped, ["stopped"])
+            self.assertEqual(client.post("/john/mute", json={"muted": False}).get_json(), {"muted": False})
+            self.assertEqual(stopped, ["stopped"])
 
 if __name__ == "__main__":
     unittest.main()

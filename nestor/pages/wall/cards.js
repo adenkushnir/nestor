@@ -721,12 +721,7 @@ async function flipMic() {
     const reply = await fetch("/john/mute", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({muted}), signal: AbortSignal.timeout(10000)});
     showToast(!reply.ok ? "Nestor didn't answer; try again" : muted ? "John can't hear you now" :
-      "John's listening again");
-
-    // A conversation going on ends with the mute
-    if (reply.ok && muted && wall.john !== "idle") {
-      fetch("/john/stop", {method: "POST", signal: AbortSignal.timeout(10000)}).catch(() => {});
-    }
+      "John's listening again");  // Nestor ends a conversation going on itself
   } catch (error) {
     showToast("Nestor didn't answer; try again");
   }
