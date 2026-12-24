@@ -92,7 +92,8 @@ const STARS = Array.from({length: 26}, (_, index) => [130 + (index * 137) % 330,
 // What the rest of the page tells the scene: the weather, the sun, John, a ring, the night clock, the lite look, and
 // whether John's office covers it
 const wall = {weather: "partly", sunrise: 405, sunset: 1050, john: "idle", ringing: false, night: false,
-  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0, leftCard: false, office: false};
+  sleeping: false, bigOpen: false, lite: false, johnWindow: 0, followupSince: 0, leftCard: false, office: false,
+  gaming: false};
 // John's edge glow: violet while he listens, talks and waits for a follow-up, amber while he thinks; bold, on all four
 // edges, steady (Aden's pick on the real screen: the aqua was hard to see)
 const GLOW_COLOURS = {listening: "190, 70, 255", thinking: "255, 190, 106", talking: "190, 70, 255",
@@ -1124,8 +1125,8 @@ function frame(now) {
   countFrame(now);
   drawGlow();
 
-  // The night clock or John's office covers the scene: nothing else needs drawing
-  if (wall.night || wall.office) {
+  // The night clock, John's office or his gaming loft covers the scene: nothing else needs drawing
+  if (wall.night || wall.office || wall.gaming) {
     return;
   }
   direct(now);

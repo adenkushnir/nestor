@@ -271,9 +271,11 @@ function placeCards() {
   }
 }
 
-// The cards that may show now: every card that's up, but over John's office only the ones put up since it opened
+// The cards that may show now: every card that's up, but over John's office or his gaming loft only the ones put up
+// since it opened
 function cardsUp() {
-  return officeShowing() ? cardStack.filter((item) => item.at >= office.openedAt) : cardStack;
+  const since = officeShowing() ? office.openedAt : gamingShowing() ? gaming.openedAt : 0;
+  return cardStack.filter((item) => item.at >= since);
 }
 
 // What to draw now: the big stack's top card (with how many wait under it), each slot's card on its turn, and a slot
@@ -781,6 +783,7 @@ function showClock() {
   drawBig();
   tickCards();
   drawOffice();
+  drawGaming();
 
   // The cards haven't been drawn yet
   if (!clock) {
@@ -1253,8 +1256,8 @@ function screenDetail() {
 
 // Tell Nestor what the wall shows (when it changes, and every minute), so John can see it
 function reportScreen() {
-  const name = officeShowing() ? "office" : Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) ||
-    big.open || "";
+  const name = officeShowing() ? "office" : gamingShowing() ? "gaming" :
+    Object.keys(BIG_VIEWS).find((view) => BIG_VIEWS[view] === big.open) || big.open || "";
   const shown = {open: name, detail: screenDetail(), night: nightShowing(), off: isOff(),
     cards: cardStack.slice().reverse().map((item) => item.card.name),
     card_ids: cardStack.map((item) => item.card.id), layout: document.getElementById("rail") ? wallLayout() : null,
@@ -1384,8 +1387,9 @@ function onTap(event) {
   const talking = wall.john !== "idle" || (live.speaking && !live.ringing);
 
   // A tap on the dark screen shows the wall for 30 seconds (and stops him if he's talking); while John talks any tap
-  // stops him; otherwise the office's own taps (a card over the office keeps its own), a ring button, Close, a ⇄, a
-  // card that opens its screen, the hare (his office), or the night clock
+  // stops him; otherwise the office's own taps (a card over the office keeps its own), the gaming loft's (its
+  // ring card and cards keep their own), a ring button, Close, a ⇄, a card that opens its screen, the hare (his
+  // office), or the night clock
   if (isOff()) {
     // One tap both stops him and wakes the screen
     if (talking) {
@@ -1401,6 +1405,8 @@ function onTap(event) {
     stopJohn();
   } else if (officeShowing() && !event.target.closest("#cardlayer .cardbox")) {
     officeTap(event);
+  } else if (gamingShowing() && !button && !event.target.closest("#cardlayer .cardbox")) {
+    gamingTap(event);
   } else if (button) {
     ringButton(button.dataset.ring);
   } else if (close) {
@@ -1495,13 +1501,16 @@ function followLive() {
     } else if (request && request.id !== bigSeen) {
       bigSeen = request.id;
 
-      // Close (John's office too), open his office, open John's journey with what it brought, or open the screen
-      // asked for
+      // Close (John's office and gaming loft too), open his office or his loft, open John's journey with what it
+      // brought, or open the screen asked for
       if (request.view === "close") {
         closeBig();
         closeOffice();
+        closeGaming();
       } else if (request.view === "office") {
         openOffice();
+      } else if (request.view === "gaming") {
+        openGaming();
       } else if (request.view === "journey" && request.data && data) {
         data.big.journey = request.data;
         openBig("journey");
