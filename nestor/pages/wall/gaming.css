@@ -1,0 +1,119 @@
+/* John's gaming loft: the full-screen scene over the wall while Aden games. The loft's room for the time of day and
+   the weather, the sky traffic and the weather outside the glass, the three monitors (GIFs, or the album cover on the
+   left one while music plays), the desk and ceiling strips showing the real lights, John still in his chair, the glassy
+   top strip, and the wall's ring card over a dimmed loft */
+.gaming { position: absolute; inset: 0; z-index: 16; display: none; overflow: hidden; background: #000;
+  font-family: "Selawik", "Segoe UI", sans-serif; }
+.gaming.open { display: block; }
+/* The wall under the open loft isn't drawn (like under the office) */
+.gamingup #scene, .gamingup #sceneTop, .gamingup #sceneFade, .gamingup .laptop, .gamingup .veil,
+.gamingup .gap, .gamingup #cards, .gamingup #lateDim { visibility: hidden; }
+.cardlayer.overgaming { z-index: 17; }
+/* The toy laptop by the big tree on the home screen, which opens the loft: two lights' pictures (one fades in over the
+   other) and the JSON logo bouncing on its screen; taps are worked out from where they land, not from its layers */
+.laptop { position: absolute; transform-origin: 0 0; pointer-events: none; }
+.llight, .llight img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#laptopTo { opacity: 0; transition: opacity 2s linear; }
+.lite #laptopTo { transition: none; }
+.lscreen { position: absolute; left: 0; top: 0; width: 160px; height: 100px; overflow: hidden; transform-origin: 0 0; }
+.lscreen b { position: absolute; left: 0; top: 0; width: 52px; height: 22px; display: flex; align-items: center;
+  justify-content: center; font-size: 19px; font-style: italic; font-weight: 700; letter-spacing: -1px;
+  color: #36e7ff; border-radius: 50%; box-shadow: inset 0 -3px 0 currentColor; }
+/* The loft's pictures are 1280 x 800, the screen's own pixels: drawn at that size and shrunk to the 800 x 500 wall */
+.gpicture { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0;
+  transform: scale(0.625); }
+.groom { position: absolute; inset: 0; background-size: 1280px 800px; background-repeat: no-repeat; }
+.groom.top { opacity: 0; transition: opacity 1.2s ease-in-out; }
+.gmask { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%; }
+.goutside { -webkit-mask-image: url("img/gaming/mask-outside.webp"); mask-image: url("img/gaming/mask-outside.webp"); }
+.gdesk { -webkit-mask-image: url("img/gaming/mask-desk.webp"); mask-image: url("img/gaming/mask-desk.webp"); }
+.gceiling { -webkit-mask-image: url("img/gaming/mask-ceiling.webp"); mask-image: url("img/gaming/mask-ceiling.webp"); }
+/* A strip's 15 colours, stretched smooth along it (the canvas is 15 x 1 and the browser blends between them) */
+.gdesk canvas, .gceiling canvas { position: absolute; top: 0; height: 800px; transition: opacity 0.6s; }
+.gdesk canvas { left: 0; width: 866px; }
+.gceiling canvas { left: 765px; width: 481px; }
+.gceiling { opacity: 0.9; }
+/* Sky traffic: blinking flyers crossing the sky */
+.gflyer { position: absolute; height: 4px; }
+.gflyer i { position: absolute; top: 0; width: 4px; height: 4px; border-radius: 2px;
+  animation: gfly var(--time) linear var(--delay) infinite var(--way), gblink 1.2s steps(1) infinite; }
+/* The weather outside the glass: fog bands, rain streaks and drops, snow, storm flashes */
+.gfog { position: absolute; left: -300px; width: 1900px; background: radial-gradient(closest-side,
+  rgba(230, 235, 240, 0.35), rgba(230, 235, 240, 0)); animation: gfogmove 40s ease-in-out infinite alternate; }
+.grain { position: absolute; inset: 0; background-image: repeating-linear-gradient(105deg, rgba(220, 230, 255, 0) 0px,
+  rgba(220, 230, 255, 0) 9px, rgba(220, 230, 255, 0.55) 10px, rgba(220, 230, 255, 0) 11px);
+  background-size: 60px 400px; animation: grainfall 0.8s linear infinite; }
+.grain.storm { opacity: 0.5; animation-duration: 0.45s; }
+.grain.wet { opacity: 0.32; }
+.gdrop { position: absolute; width: 3px; height: 9px; border-radius: 2px; background: rgba(235, 245, 255, 0.75);
+  animation: gslide var(--time) linear var(--delay) infinite; }
+.gsnow { position: absolute; inset: 0; background-image: radial-gradient(2px 2px at 20px 30px, #fff,
+  rgba(255, 255, 255, 0)), radial-gradient(3px 3px at 90px 140px, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0));
+  background-size: 120px 150px, 200px 200px; animation: gsnowfall 14s linear infinite; }
+.gflash { position: absolute; inset: 0; background: #eef3ff; opacity: 0; animation: gflash 11s linear infinite; }
+/* The monitors: a 320 x 180 screen each, bent onto the picture's monitor */
+.gscreen { position: absolute; left: 0; top: 0; width: 320px; height: 180px; overflow: hidden; transform-origin: 0 0;
+  background: radial-gradient(circle at 50% 45%, #10203a, #03050b 75%); }
+.gscreen img.gclip { position: absolute; inset: 0; width: 320px; height: 180px; object-fit: cover; }
+/* The album cover filling the left monitor while music plays, with the song over a dark fade at the bottom */
+.gcover { position: absolute; inset: 0; overflow: hidden; background: #12051f; }
+.gcover img { position: absolute; inset: 0; width: 320px; height: 180px; object-fit: cover; }
+.gcover .gfade { position: absolute; left: 0; right: 0; bottom: 0; height: 90px;
+  background: linear-gradient(180deg, transparent, rgba(6, 2, 16, 0.92)); }
+.gsong { position: absolute; left: 14px; right: 14px; bottom: 12px; display: flex; flex-direction: column; gap: 3px; }
+.gsong span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.gsong b { font-size: 19px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.gsong em { font-style: normal; font-size: 11px; color: rgba(255, 255, 255, 0.75); white-space: nowrap; }
+.gprogress { display: flex; align-items: center; gap: 7px; font-size: 9px; font-weight: 600;
+  color: rgba(255, 255, 255, 0.7); }
+.gprogress i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); position: relative; }
+.gprogress u { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px;
+  background: linear-gradient(90deg, #36e7ff, #ff4fc0); box-shadow: 0 0 6px #ff4fc0; }
+/* John in his chair, and the cyan glow in his eye his own layer lost */
+.gjohn { position: absolute; left: 630px; top: 40px; width: 440px; height: 760px; }
+.geye { position: absolute; left: 798px; top: 337px; width: 10px; height: 8px; border-radius: 50%;
+  background: rgba(140, 250, 255, 0.9); box-shadow: 0 0 8px 3px rgba(54, 231, 255, 0.55); }
+/* The glassy top strip: the time and Home on the left, the song in the middle, Claude's chip and the next plan on
+   the right. See-through: its glass, then the ceiling strip over the glass (under it, the tint and blur hid the thin
+   line), then its words over the strip. */
+.gbar { position: absolute; left: 0; top: 0; width: 1280px; height: 50px; box-sizing: border-box; padding: 0 20px;
+  display: flex; align-items: center; gap: 18px; color: #eefcff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
+.gglass { position: absolute; left: 0; top: 0; width: 1280px; height: 50px;
+  background: linear-gradient(180deg, rgba(6, 8, 18, 0.42), rgba(6, 8, 18, 0.22));
+  border-bottom: 1px solid rgba(54, 231, 255, 0.7); box-shadow: 0 0 18px rgba(54, 231, 255, 0.35);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.gclock { font-size: 24px; font-weight: 700; letter-spacing: 1px; text-shadow: 0 0 10px rgba(54, 231, 255, 0.8); }
+.gchip { padding: 4px 12px; border-radius: 14px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.ghome { border: 1px solid #36e7ff; color: #36e7ff; }
+.gclaude { background: rgba(255, 190, 80, 0.18); border: 1px solid #ffbe50; color: #ffd27a;
+  animation: gpulse 1.2s ease-in-out infinite; }
+.gplaying { flex: 1; display: flex; justify-content: center; align-items: center; gap: 9px; min-width: 0;
+  font-size: 15px; font-weight: 600; }
+.gplaying span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.geq { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+.geq i { width: 3px; background: #ff4fc0; box-shadow: 0 0 6px #ff4fc0;
+  animation: geq 0.6s ease-in-out infinite alternate; }
+.gnext { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.gnext b { color: #36e7ff; font-weight: 700; }
+.gnext em { font-style: normal; opacity: 0.6; }
+/* An alarm or timer: the loft dims and the wall's ring card sits on its left */
+.gring { position: absolute; inset: 0; display: none; background: rgba(0, 0, 0, 0.35); }
+.gring.on { display: block; }
+.gring .ringcard { position: absolute; left: 25px; top: 131px; width: 300px; }
+.gring .snooze { white-space: nowrap; }
+@keyframes gfly { from { left: 0%; } to { left: 100%; } }
+@keyframes gblink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0.25; } }
+@keyframes grainfall { from { background-position: 0 0; } to { background-position: -60px 400px; } }
+@keyframes gsnowfall { from { background-position: 0 0, 0 0; } to { background-position: 40px 300px, -30px 400px; } }
+@keyframes gslide { 0% { transform: translateY(-20px); opacity: 0; } 10%, 90% { opacity: 0.8; }
+  100% { transform: translateY(420px); opacity: 0; } }
+@keyframes gflash { 0%, 90%, 94%, 100% { opacity: 0; } 91%, 93% { opacity: 0.55; } 95% { opacity: 0.2; } }
+@keyframes gfogmove { from { transform: translateX(-200px); } to { transform: translateX(200px); } }
+@keyframes gpulse { 50% { box-shadow: 0 0 14px #ffbe50; } }
+@keyframes geq { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+/* The lite look keeps the outside and the strip still */
+.lite .goutside *, .lite .geq i, .lite .gclaude { animation-play-state: paused; }
+.lite .gdrop { display: none; }
+.lite .gglass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(6, 8, 18, 0.6); }

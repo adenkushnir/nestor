@@ -141,8 +141,9 @@ function officeByItself() {
   } else if (wanted && !office.offered) {
     office.offered = true;
 
-    // Not over the night clock, and not when it's open already
-    if (!office.open && !nightShowing()) {
+    // Not over the night clock, not while Aden games (the loft's Claude chip says so instead), and not when it's
+    // open already
+    if (!office.open && !nightShowing() && !gaming.open) {
       openOffice();
       office.auto = true;
     }

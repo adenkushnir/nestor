@@ -18,6 +18,7 @@ Nestor itself on the board.
 | `requirements-board.txt` | Nestor's Python packages on the board (on top of Debian's) |
 | `nestor.service` | Runs Nestor from power-on as your account |
 | `nestor-screen.service` | Shows Nestor's screen page full-screen on the 7-inch screen (a `cage` kiosk with Chromium) |
+| `send-gaming-clips.sh` | Run on the PC: sends the gaming screen's GIFs (`data/gaming-clips/`, never committed) to the board |
 
 ## Why it needs all this
 

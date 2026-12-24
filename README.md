@@ -522,6 +522,16 @@ restarted (after an update, say) the page loads itself again, so it's never left
   the pictures without fading and keeps the room still. Sessions come in through `POST /office/session` from the
   [Claude Code hook](#claude-code) on the PC, which also opens the office by itself; `/screen/office-test.html` has
   buttons that pretend to be Claude Code.
+- **John's gaming loft:** tap the little laptop by the big tree (a JSON logo bounces on its screen), or ask John ("open
+  the gaming screen"), and the wall becomes his loft in the glass city, with John gaming in his chair. It's in the
+  light of the day and the weather, with flyers crossing the sky and rain, snow, fog or storm flashes outside the
+  glass. His monitors play your clips, the same one on all three and another every 12 seconds, and the left one shows
+  the album cover while music plays. The desk and ceiling strips show what the wall's Govee strip shows; the loft
+  only reads it (`GET /lights/strip`) and never changes a light. A glassy strip on top has the time, Home, the song,
+  "Claude needs you" (a tap opens the office) and the next plan with how many more today. Alarms and timers ring over
+  the dimmed loft, cards you ask for show on top, and the office doesn't open by itself. Home, "I'm done gaming", the
+  night clock and turning the wall off all close it. The clips (GIF or animated WebP) go in `data/gaming-clips/`,
+  which is never committed; `board/send-gaming-clips.sh aden@<board address>` sends them to the board.
 - **Crossing things off:** "cross off the phone bill", "I handed in the lab report", "add milk to my to-do list",
   "remind me to return the book Friday" (a to-do with a day). It happens at once: crossed-off things stay struck
   through and faded for the rest of the day, then go, and Datebook on the phone catches up whenever it's next home.
@@ -679,6 +689,7 @@ it. Everything is JSON.
 | `GET /study` | The study session: where it is, what's left, blocks done |
 | `POST /timers/stop`, `POST /timers/snooze` | Stop or snooze what's ringing |
 | `DELETE /timers/<id>` | Cancel a timer or alarm |
+| `GET /lights/strip` | What the wall's light strip shows now, in 15 colours, for the gaming loft (it only reads) |
 | `GET /music` | What's playing on Spotify: track, artists, album, album art URL, progress and device |
 | `GET /spotify/login` | Sign Nestor in to Spotify (open it in a browser on the PC) |
 | `GET /tools`, `POST /tools/<name>` | The connector's tools, and running one (body: its input) |
