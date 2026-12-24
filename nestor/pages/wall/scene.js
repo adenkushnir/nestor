@@ -222,6 +222,7 @@ function showScene() {
   document.getElementById("lateDim").style.opacity = String(0.3 * light.late);
   screen.style.setProperty("--tint", LIGHT_LOOKS[light.name].tint);
   screen.classList.toggle("lite", wall.lite);
+  showLaptop();
 }
 
 // Set the weather and sun times from Nestor (called by the cards whenever new data arrives)
@@ -1139,6 +1140,7 @@ function frame(now) {
   drawWeather(now);
   drawSceneFx(now);
   drawFrontFx(now);
+  moveLaptopLogo(now);
 }
 
 // Load every pose of the hare and the pool's mask, then start the light and the frames (?lite=1 forces the lite look)
@@ -1160,6 +1162,7 @@ function startScene() {
     moves = {};
   });
   updateLight();
+  buildLaptop();
   setInterval(updateLight, LIGHT_SECONDS * 1000);
   requestAnimationFrame(frame);
 }

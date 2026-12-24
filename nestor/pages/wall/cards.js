@@ -1388,8 +1388,8 @@ function onTap(event) {
 
   // A tap on the dark screen shows the wall for 30 seconds (and stops him if he's talking); while John talks any tap
   // stops him; otherwise the office's own taps (a card over the office keeps its own), the gaming loft's (its
-  // ring card and cards keep their own), a ring button, Close, a ⇄, a card that opens its screen, the hare (his
-  // office), or the night clock
+  // ring card and cards keep their own), a ring button, Close, a ⇄, a card that opens its screen, the laptop
+  // (his gaming loft), the hare (his office), or the night clock
   if (isOff()) {
     // One tap both stops him and wakes the screen
     if (talking) {
@@ -1445,6 +1445,8 @@ function onTap(event) {
     renderBig();
   } else if (open && !big.open) {
     openBig(open.dataset.open);
+  } else if (!big.open && !officeShowing() && overLaptop(event)) {
+    openGaming();
   } else if (!big.open && !officeShowing() && overHare(event)) {
     openOffice();
   } else if (event.target.closest("#night")) {

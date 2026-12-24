@@ -6,9 +6,19 @@
   font-family: "Selawik", "Segoe UI", sans-serif; }
 .gaming.open { display: block; }
 /* The wall under the open loft isn't drawn (like under the office) */
-.gamingup #scene, .gamingup #sceneTop, .gamingup #sceneFade, .gamingup .veil, .gamingup .gap, .gamingup #cards,
-.gamingup #lateDim { visibility: hidden; }
+.gamingup #scene, .gamingup #sceneTop, .gamingup #sceneFade, .gamingup .laptop, .gamingup .veil,
+.gamingup .gap, .gamingup #cards, .gamingup #lateDim { visibility: hidden; }
 .cardlayer.overgaming { z-index: 17; }
+/* The toy laptop by the big tree on the home screen, which opens the loft: two lights' pictures (one fades in over the
+   other) and the JSON logo bouncing on its screen; taps are worked out from where they land, not from its layers */
+.laptop { position: absolute; transform-origin: 0 0; pointer-events: none; }
+.llight, .llight img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#laptopTo { opacity: 0; transition: opacity 2s linear; }
+.lite #laptopTo { transition: none; }
+.lscreen { position: absolute; left: 0; top: 0; width: 160px; height: 100px; overflow: hidden; transform-origin: 0 0; }
+.lscreen b { position: absolute; left: 0; top: 0; width: 52px; height: 22px; display: flex; align-items: center;
+  justify-content: center; font-size: 19px; font-style: italic; font-weight: 700; letter-spacing: -1px;
+  color: #36e7ff; border-radius: 50%; box-shadow: inset 0 -3px 0 currentColor; }
 /* The loft's pictures are 1280 x 800, the screen's own pixels: drawn at that size and shrunk to the 800 x 500 wall */
 .gpicture { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0;
   transform: scale(0.625); }

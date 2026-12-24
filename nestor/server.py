@@ -48,7 +48,7 @@ LOCAL_ADDRESSES = ("127.0.0.1", "::1")
 PAGES_DIR = os.path.join(os.path.dirname(__file__), "pages")  # Web pages Nestor shows, like the wall screen's
 WALL_DIR = os.path.join(PAGES_DIR, "wall")  # The wall display's page, pictures and fonts
 GAMING_CLIPS_DIR = os.path.join(DATA_DIR, "gaming-clips")  # The gaming screen's GIFs (never committed)
-CLIP_TYPES = (".gif", ".webp", ".mp4", ".webm")
+CLIP_TYPES = (".gif", ".webp")
 log = logging.getLogger(__name__)
 
 # Read the request's JSON object or form fields; returns (payload, error response or None). Bodies that aren't UTF-8

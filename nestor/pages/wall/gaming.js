@@ -3,8 +3,8 @@
 // The monitors play Aden's GIFs (one clip on all three, a new one every 12 seconds), the left one shows the album
 // cover while music plays, and the desk and ceiling strips show what the real wall strip shows (read only: the loft
 // never changes the lights). A glassy strip along the top has the time, Home, the song, Claude's chip and the next
-// plan. It opens by asking John (or a tap on the laptop by the tree), closes with Home, by asking John or at the
-// wall's dark-screen time; alarms show the ring card over it, and cards John puts up show on top.
+// plan. It opens by asking John or a tap on the laptop by the tree (laptop.js), closes with Home, by asking John or at
+// the wall's dark-screen time; alarms show the ring card over it, and cards John puts up show on top.
 const GAMING_CLIP_SECONDS = 12;  // The monitors change to another GIF this often
 const GAMING_STRIP_MS = 250;  // The real strip's colours are asked for this often while the loft shows
 const GAMING_EASE = 0.2;  // Each frame the drawn strip moves this share of the way to the real one
@@ -22,8 +22,8 @@ const GAMING_DROPS = [[46, 120, 7.4, 2.1], [131, 34, 9.2, 6.5], [214, 172, 6.1, 
   [377, 15, 5.6, 8.9], [455, 140, 8.1, 3.3], [538, 61, 6.9, 9.7], [611, 190, 9.8, 1.6], [694, 12, 7.7, 5.2],
   [1012, 97, 6.4, 7.1], [1083, 158, 8.8, 0.4], [1160, 39, 5.9, 3.8], [1236, 121, 10.1, 6.0]];
 const gaming = {open: false, openedAt: 0, built: false, clips: [], clip: "", clipTimer: 0, stripTimer: 0, frame: 0,
-  strip: null, drawnColours: null, wantedColours: null, room: "", fadeTimer: 0, outside: "", bar: "", ring: "",
-  cover: ""};
+  asking: false, strip: null, drawnColours: null, wantedColours: null, room: "", fadeTimer: 0, outside: "",
+  bar: "", ring: "", cover: ""};
 
 // Return true if the loft is on screen: open, with nothing over it that it steps aside for (a bigger screen, John's
 // office opened from its Claude chip)
@@ -55,20 +55,24 @@ function buildGaming() {
 
 // Fetch where the monitors sit (once) and the GIFs there are (each time the loft opens)
 async function loadGaming() {
-  // A failed fetch leaves the monitors dark rather than the loft broken
+  // Without the places there's no loft to show (nor a Home to leave it by): back to the wall
   try {
-    // The places come with the pictures and never change
-    if (!gaming.places) {
-      const reply = await fetch("screen/img/gaming/gaming.json", {signal: AbortSignal.timeout(10000)});
-      gaming.places = await reply.json();
-      gaming.built = false;
-    }
+    gaming.places = await gamingPlaces();
+  } catch (error) {
+    closeGaming();
+    showToast("The gaming screen didn't load; try again");
+    return;
+  }
+
+  // Without the GIFs the monitors stay dark
+  try {
     const reply = await fetch("/gaming/clips", {signal: AbortSignal.timeout(10000)});
     gaming.clips = reply.ok ? (await reply.json()).clips : [];
   } catch (error) {
     gaming.clips = gaming.clips || [];
   }
-  gaming.clip = "";
+  clearInterval(gaming.clipTimer);  // the monitors start on what there is now, not at the next change
+  gaming.clipTimer = 0;
   drawGaming();
 }
 
@@ -230,9 +234,11 @@ function gamingWanted() {
 // Ask Nestor what the real strip shows, four times a second while the loft shows (Nestor only reads the strip)
 async function gamingStripPoll() {
   gaming.stripTimer = 0;
+  gaming.asking = true;  // one question at a time
 
   // A loft that's gone stops asking
   if (!gamingShowing()) {
+    gaming.asking = false;
     return;
   }
 
@@ -247,6 +253,7 @@ async function gamingStripPoll() {
   } catch (error) {
     // Asked again shortly
   }
+  gaming.asking = false;
   gaming.wantedColours = gamingWanted();
 
   // The strips start easing toward the new colours
@@ -347,7 +354,7 @@ function drawGaming() {
   }
 
   // The real strip's colours start coming in
-  if (!gaming.stripTimer) {
+  if (!gaming.stripTimer && !gaming.asking) {
     gamingStripPoll();
   }
   showGamingRoom();
@@ -385,6 +392,7 @@ function openGaming() {
   office.open = false;
   Object.assign(gaming, {open: true, openedAt: Date.now()});
   drawOffice();
+  drawGaming();
   loadGaming();
 }
 

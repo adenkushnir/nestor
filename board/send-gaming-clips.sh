@@ -3,7 +3,7 @@
 # the board's ~/nestor/data/gaming-clips/, replacing what's there. Run it in Git Bash from anywhere:
 #   board/send-gaming-clips.sh aden@<board address>
 set -e
-board="${1:?give the board, like aden@192.168.1.35}"
+board="${1:?give the board, like aden@<board address>}"
 cd "$(dirname "$0")/.."
 
 # Nothing to send without the folder
