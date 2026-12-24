@@ -44,6 +44,7 @@ LEAVE_NOW_COLOR = (255, 0, 0)
 JOHN_COLOR = (14, 134, 196)  # Datebook's aqua
 SUNRISE_SECONDS = 120
 GOODNIGHT_SECONDS = 60
+LOOK_REFRESH_SECONDS = 3  # The strip the gaming screen copies is asked what it shows this often (if nobody else asks)
 ALL_LIGHTS_WORDS = ("all", "everything", "every", "all of", "all of them", "both", "both of", "both of them")
 CHECK_SECONDS = 1.5  # How often lights in a steady mood are checked for changes made in another app
 CHANGE_STRIKES = 2  # Checks in a row a light must show something else before it counts as changed elsewhere
@@ -97,6 +98,10 @@ def parse_color(text):
     elif text.count(",") == 2 and all(part.strip().isdigit() for part in text.split(",")):
         return tuple(min(255, int(part)) for part in text.split(","))
     return None
+
+# A colour as "#rrggbb"
+def hex_color(color):
+    return "#{:02x}{:02x}{:02x}".format(*(max(0, min(255, int(part))) for part in color))
 
 # The colour a share of the way from one colour to another (share 0 to 1)
 def mix(first, second, share):
@@ -442,6 +447,61 @@ class GoveeLights:
     # How many segments a light has (0 for a light that shows one colour)
     def segment_count(self, ip):
         return SEGMENT_COUNTS.get(self.devices.get(ip, {}).get("sku"), 0)
+
+    # The wall strip: the first light with segments ("" when there's none)
+    def strip_ip(self):
+        strips = sorted(ip for ip in self.devices if self.segment_count(ip))
+        return strips[0] if strips else ""
+
+    # What the wall strip shows right now, for the wall's gaming screen to copy, without changing a thing: {"on",
+    # "brightness" (1 to 100), "colors" (a "#rrggbb" for each segment), "animating"}; None without a strip. An
+    # animation gives this moment's frame; otherwise it's the newer of what Nestor last sent and what the strip last
+    # said it shows (and a strip not heard from lately is asked again, without waiting for its answer).
+    def strip_look(self, now=None):
+        now = now or time.time()
+        ip = self.strip_ip()
+        count = self.segment_count(ip)
+
+        # No strip, nothing to copy
+        if not ip:
+            return None
+        animated = self.animated_lights().get(ip)
+
+        # An animation's frame for this moment, as it's streamed to the strip
+        if animated and ip in self.streaming:
+            from nestor import strip_animation
+            entry = animated[0]
+
+            # A mood whose animation can't be drawn shows its first colour instead
+            try:
+                colors = strip_animation.frame(entry["mood"]["animation"], entry["mood"], now - entry["started"],
+                                               count, self.places)
+            except (ValueError, KeyError, TypeError, ZeroDivisionError):
+                colors = [parse_color((entry["mood"].get("colors") or ["white"])[0]) or NAMED_COLORS["white"]] * count
+            return {"on": True, "brightness": max(1, min(100, int(entry["mood"].get("brightness", 70)))),
+                    "colors": [hex_color(color) for color in colors], "animating": True}
+        status = self.status.get(ip) or {}
+        heard = self.status_times.get(ip, 0)
+        sent = [frame for frame in self.history.get(ip, ()) if frame[1] is not None]
+
+        # A strip not heard from lately is asked what it shows (its answer lands in self.status for next time)
+        if now - heard >= LOOK_REFRESH_SECONDS:
+            self.send(ip, "devStatus", {})
+
+        # Nestor's own last frame when it's newer than the strip's last answer, else the strip's answer
+        if sent and sent[-1][0] >= heard:
+            moment, color, brightness, kelvin = sent[-1]
+            on = True
+        elif status:
+            on = bool(status.get("onOff"))
+            brightness = status.get("brightness") or 0
+            kelvin = status.get("colorTemInKelvin") or 0
+            color = tuple((status.get("color") or {}).get(part, 0) for part in "rgb")
+        else:
+            return {"on": False, "brightness": 0, "colors": ["#000000"] * count, "animating": False}
+        shown = hex_color(kelvin_color(kelvin) if kelvin else color)
+        return {"on": on, "brightness": max(0, min(100, int(brightness))), "colors": [shown] * count,
+                "animating": False}
 
     # The strips playing a mood with an animation, and not lent to a signal: {IP address: (mood entry, segments)}
     def animated_lights(self):

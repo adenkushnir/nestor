@@ -19,6 +19,7 @@ Nestor itself on the board.
 | `nestor.service` | Runs Nestor from power-on as your account |
 | `nestor-screen.service` | Shows Nestor's screen page full-screen on the 7-inch screen (a `cage` kiosk with Chromium) |
 | `copy-data-to-board.sh` | Hands Nestor back to the board after the PC stood in for it: copies the PC's data over, then starts the board on main |
+| `send-gaming-clips.sh` | Run on the PC: sends the gaming screen's GIFs (`data/gaming-clips/`, never committed) to the board |
 
 ## Why it needs all this
 
