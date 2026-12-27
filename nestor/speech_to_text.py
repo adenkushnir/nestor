@@ -248,6 +248,10 @@ def has_whisper():
     except ImportError:
         return False
 
+# True if local_hearing asks for Vosk on this computer even though Whisper is installed (a PC standing in for the board)
+def vosk_chosen(settings):
+    return str(settings.get("local_hearing", "")).strip().lower() == "vosk"
+
 # The speech-to-text John uses for whole requests, from the speech_to_text setting ("whisper", "vosk" or "openai");
 # "openai" needs OPENAI_API_KEY in .env and uses Vosk without it
 def load_speech_to_text(settings, secrets=None):
@@ -259,7 +263,7 @@ def load_speech_to_text(settings, secrets=None):
     if choice == "openai" and (secrets or {}).get("OPENAI_API_KEY"):
         model_name = settings.get("openai_speech_model") or DEFAULT_OPENAI_MODEL
         live_model = settings.get("openai_live_model", DEFAULT_LIVE_MODEL) or ""
-        local = settings.get("demo") or has_whisper()
+        local = settings.get("demo") or (has_whisper() and not vosk_chosen(settings))
         fallback = WhisperText(settings.get("whisper_model", "base.en")) if local else VoskText(vosk_model)
         return OpenAIText(model_name, secrets["OPENAI_API_KEY"], fallback, live_model)
     elif settings.get("demo"):

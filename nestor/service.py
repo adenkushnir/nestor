@@ -1,5 +1,6 @@
 # Wires the speaker, announcer, web server and watchers together into one running Nestor service
 import logging
+import os
 import socket
 import threading
 from werkzeug.serving import make_server
@@ -31,6 +32,27 @@ def lan_ip_towards(host):
         probe.connect((host, 8009))  # UDP connect sends nothing; it just picks the right network
         return probe.getsockname()[0]
 
+# This computer's IP address on its own network, for when there's no speaker to find it by (127.0.0.1 if offline)
+def lan_ip():
+    # Any outside address picks the network; with none, only this computer can reach Nestor
+    try:
+        return lan_ip_towards("8.8.8.8")
+    except OSError:
+        return "127.0.0.1"
+
+# The Google speaker, or on a Windows PC away from it (standing in for the board), the PC's own speakers
+def connect_speaker(settings):
+    # Only a PC falls back; the board stops with the error and its service tries again
+    try:
+        return Speaker(settings.get("speaker_name"), settings.get("speaker_host"))
+    except RuntimeError as error:
+        # Anywhere but Windows (the board) the error stands
+        if os.name != "nt":
+            raise
+        from nestor.demo.local_speaker import LocalSpeaker
+        log.warning("%s Speaking through this PC's speakers instead", error)
+        return LocalSpeaker()
+
 # The running service: connected speaker, announcer, web server in a background thread, and optional watchers
 class Service:
     # Connect to the speaker and start the web server; watchers only run in the full service, not for speak.py
@@ -45,8 +67,8 @@ class Service:
             self.speaker = LocalSpeaker()
             base_url = f"http://127.0.0.1:{port}"
         else:
-            self.speaker = Speaker(settings.get("speaker_name"), settings.get("speaker_host"))
-            base_url = f"http://{lan_ip_towards(self.speaker.host)}:{port}"
+            self.speaker = connect_speaker(settings)
+            base_url = f"http://{self.network_ip()}:{port}"
         self.announcer = Announcer(self.speaker, settings, base_url)
 
         # The demo's brain is ready before the web server takes typed questions
@@ -73,7 +95,7 @@ class Service:
         if scheduled and not demo:
             # Announce on the same network as the speaker
             try:
-                self.advertiser = Advertiser(lan_ip_towards(self.speaker.host), port)
+                self.advertiser = Advertiser(self.network_ip(), port)
             except Exception as error:
                 log.warning("Datebook won't be able to find Nestor on the network: %s", error)
 
@@ -134,6 +156,13 @@ class Service:
             log.info("Hey John is off until these are set up: %s", "; ".join(problems))
             return
         John(self.announcer, settings, secrets)
+
+    # This computer's address on the speaker's network, or on its own network when the PC's speakers stand in
+    def network_ip(self):
+        # The PC's speakers say 127.0.0.1, which the phone can't reach
+        if self.speaker.host == "127.0.0.1":
+            return lan_ip()
+        return lan_ip_towards(self.speaker.host)
 
     # Stop the web server and network announcement, and disconnect from the speaker
     def stop(self):

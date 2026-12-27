@@ -51,8 +51,10 @@ class LocalSpeaker:
             self.level = saved["volume"]
 
     # Play one file from Nestor's /media/ address and wait until it ends; expected_seconds ends it early (John's clips
-    # carry silence after their last word). Returns "done", or "interrupted" if interrupt() cut it short.
-    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180):
+    # carry silence after their last word). on_start is called the moment it starts; length_seconds is only for the
+    # Google speaker. Returns "done", or "interrupted" if interrupt() cut it short.
+    def play_and_wait(self, url, content_type, expected_seconds=None, max_seconds=180, on_start=None,
+                      length_seconds=None):
         file_path = os.path.join(CACHE_DIR, url.rsplit("/media/", 1)[-1])
         self.play_counter += 1
         alias = f"nestor{self.play_counter}"
@@ -66,6 +68,10 @@ class LocalSpeaker:
                 mci_command(f"setaudio {alias} volume to {int(self.level * 1000)}")
             mci_command(f"play {alias}")
             started = time.monotonic()
+
+            # Whoever asked hears that the sound has started (the wall's words follow it)
+            if on_start:
+                on_start()
             ends = started + (expected_seconds + 0.3 if expected_seconds else max_seconds)
 
             # Check a few times a second until it stops, runs its expected length, or is cut short

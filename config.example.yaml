@@ -66,6 +66,9 @@ openai_speech_model: "gpt-transcribe"
 whisper_model: "small.en"
 # Vosk's model folder in the project folder (downloaded by hand, see board/README.md)
 vosk_model: "vosk-model-small-en-us-0.15"
+# What hears "Hey John" (and stands in when OpenAI can't) on this computer: "" = Whisper where it's installed, else
+# Vosk; "vosk" = Vosk even where Whisper is installed, for live word-spotting and "never mind" over John, like the board
+local_hearing: ""
 # Claude model and effort for John's answers ("low" answers fastest)
 john_model: "claude-opus-5-5"
 john_effort: "low"
