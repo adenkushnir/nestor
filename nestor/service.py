@@ -10,7 +10,7 @@ from nestor import repair
 from nestor import tts
 from nestor.announcer import Announcer
 from nestor.config import load_secrets
-from nestor.discovery import Advertiser
+from nestor.discovery import AddressWatcher
 from nestor.event_alerts import EventAlerts
 from nestor.github_watch import GitHubWatcher
 from nestor.govee import GoveeLights
@@ -90,14 +90,9 @@ class Service:
         if trial:
             log.info("Trial mode: no reminders, heads-ups, timers ringing, GitHub alerts, Spotify or Datebook here")
 
-        # Only the full service tells Datebook where it is (not in trial mode or the demo); a failure there doesn't
-        # stop Nestor
+        # Only the full service tells Datebook where it is (not in trial mode or the demo), on the speaker's network
         if scheduled and not demo:
-            # Announce on the same network as the speaker
-            try:
-                self.advertiser = Advertiser(self.network_ip(), port)
-            except Exception as error:
-                log.warning("Datebook won't be able to find Nestor on the network: %s", error)
+            self.advertiser = AddressWatcher(self.network_ip, port, self.moved)
 
         # Reminders, event heads-ups, timers, alarms, study sessions and the trip watch only run in the full service, so a quick speak.py never speaks
         # them twice (nor a trial copy)
@@ -163,6 +158,10 @@ class Service:
         if self.speaker.host == "127.0.0.1":
             return lan_ip()
         return lan_ip_towards(self.speaker.host)
+
+    # The address changed (another Wi-Fi): the speaker fetches its audio from the new one
+    def moved(self, ip):
+        self.announcer.base_url = f"http://{ip}:{self.web_server.server_port}"
 
     # Stop the web server and network announcement, and disconnect from the speaker
     def stop(self):
