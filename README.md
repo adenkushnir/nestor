@@ -214,6 +214,7 @@ John is Nestor's voice assistant. Call him in any of these ways, and he answers 
 - "Goodnight" previews tomorrow and starts the sleeping period until quiet hours end
 - "Turn the volume down to 30", "What were the last alerts?", "Remember my locker code is 4412"
 - "Set a timer for 10 minutes", "Wake me up at 7", "Set an alarm for 6:45 every weekday"
+- "Where is my phone?" rings it, even on silent (see [Finding your phone](#finding-your-phone))
 - "When's the next train?" or "Next train back from New York?" (live NJ Transit)
 - "When's the next LX from College Ave?" (live Rutgers campus buses)
 - Anything else, with web search: "Who won the game last night?"
@@ -242,6 +243,22 @@ conversation ends it. It stays as set through restarts, and Claude (the `mute_jo
 (`POST /john/mute` with `{"muted": true}` or `false`) can switch it too.
 
 For music, see [Spotify](#spotify); for lights, see [Govee lights](#govee-lights).
+
+### Finding your phone
+
+"Hey John, where is my phone?" makes the phone ring for up to 2 minutes at full alarm volume, even on silent, and
+vibrate. Pressing a volume button on it stops it. It needs the Datebook app, paired with Nestor.
+
+On Nestor's own Wi-Fi that works by itself. To ring the phone anywhere it has internet, set up Google's push service
+(Firebase, free) once:
+1. In the [Firebase console](https://console.firebase.google.com), create a project (Google Analytics isn't needed).
+2. Add an Android app with the package name `io.github.adenkushnir.datebook`, download `google-services.json`, put it in
+   Datebook's `android/app` folder, and build and install Datebook again.
+3. In **Project settings > Service accounts**, choose **Generate new private key** and save the file as
+   `data/firebase_key.json` in Nestor's folder. It's a secret: never commit or share it.
+4. Open Datebook once on Nestor's Wi-Fi, so it can tell Nestor how to reach the phone.
+
+Only the word "ring" and a random number go through Google.
 
 ### John's rules
 

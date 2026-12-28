@@ -19,10 +19,11 @@ STATE_PATH = os.path.join(DATA_DIR, "datebook_state.json")
 PAIRING_MINUTES = 10
 PAIRING_TRIES = 5  # Wrong codes allowed before the code stops working
 STALE_HOURS = 24  # A snapshot older than this may be out of date (the phone hasn't been home)
+RING_SECONDS = 60  # A request to ring the phone is dropped sooner, so it never rings long after it was asked
 ACTION_MINUTES = 10  # Actions the phone hasn't picked up by then are dropped, so an old tap never pops up later
 MAX_WAIT_SECONDS = 55
 HOME_MINUTES = 5  # The phone counts as home if it called Nestor this recently (its waiting request repeats every ~50 s)
-ACTIONS = ("add", "ignore", "done", "undone", "todo", "new_plan", "add_journey", "refresh")
+ACTIONS = ("add", "ignore", "done", "undone", "todo", "new_plan", "add_journey", "refresh", "ring")
 REFRESH_KINDS = ("moods", "lights")  # What a refresh tells the phone to load again: the saved moods, or what's playing
 # Actions carried by their text: a plan's words, a journey as JSON, or a to-do as JSON ({"title", "day"})
 TEXT_ACTIONS = ("new_plan", "add_journey", "todo")
@@ -252,7 +253,7 @@ def ping(kind):
         log.info("Couldn't ping the phone about %s: %s", kind, error)
 
 # Hand the phone every waiting action, waiting up to wait_seconds for one to arrive; actions older than 10 minutes
-# are dropped instead, except crossing off and to-dos, which wait as long as it takes
+# (1 minute for ringing) are dropped instead, except crossing off and to-dos, which wait as long as it takes
 def take_actions(wait_seconds, now=None):
     # Wait for an action unless some are waiting already
     with actions_changed:
@@ -261,8 +262,10 @@ def take_actions(wait_seconds, now=None):
             actions_changed.wait(max(0, min(wait_seconds, MAX_WAIT_SECONDS)))
         now = now or datetime.datetime.now()
         oldest = (now - datetime.timedelta(minutes=ACTION_MINUTES)).isoformat(timespec="seconds")
+        oldest_ring = (now - datetime.timedelta(seconds=RING_SECONDS)).isoformat(timespec="seconds")
         taken = [action for action in pending_actions
-                 if action["time"] >= oldest or action["action"] in KEPT_ACTIONS]
+                 if action["time"] >= (oldest_ring if action["action"] == "ring" else oldest)
+                 or action["action"] in KEPT_ACTIONS]
         pending_actions.clear()
         save_queue()
     return taken

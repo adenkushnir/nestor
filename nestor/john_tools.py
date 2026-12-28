@@ -14,6 +14,7 @@ from nestor import john_rules
 from nestor import journeys
 from nestor import memory
 from nestor import mic_mute
+from nestor import phone_finder
 from nestor import radio_voice
 from nestor import reminders
 from nestor import routines
@@ -102,6 +103,9 @@ def tool_definitions():
                                                          "otherwise"},
               "day": {"type": "string", "description": "For todo: its day, YYYY-MM-DD, when one is said; empty "
                                                         "otherwise"}}),
+        tool("find_my_phone", "Ring the user's phone so they can find it ('where is my phone', 'ring my "
+             "phone', 'I lost my phone'). It rings for up to 2 minutes at full volume, even on silent, and "
+             "vibrates; pressing a volume button on it stops it."),
         tool("add_reminder", "Add a Nestor reminder, spoken at home on the speaker 15 minutes ahead and at its time.",
              {"text": {"type": "string", "description": "What to remind about, e.g. 'take the pizza out'"},
               "at": {"type": "string", "description": "Local date and time, like 2026-11-18T09:30"}}),
@@ -527,6 +531,8 @@ class JohnTools:
                 return json.dumps({"added": datebook.new_todo(arguments["text"], arguments.get("day") or "")})
             queued = datebook.add_action(action, item or None, arguments["text"] or None)
             return json.dumps({"queued": queued, "phone_home": datebook.phone_home()})
+        elif name == "find_my_phone":
+            return json.dumps(phone_finder.ring())
         elif name == "add_reminder":
             moment = datetime.datetime.fromisoformat(arguments["at"])
 

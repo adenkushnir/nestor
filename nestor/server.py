@@ -17,6 +17,7 @@ from nestor import repair
 from nestor import datebook
 from nestor import govee
 from nestor import office
+from nestor import phone_finder
 from nestor import reminders
 from nestor import routines
 from nestor import spotify
@@ -822,6 +823,27 @@ def create_app(announcer, settings):
         if error or not request.is_json:
             return error or (jsonify(error="send the snapshot as a JSON object"), 400)
         datebook.save_state(snapshot)
+        return jsonify(saved=True)
+
+    # Datebook sends where Google can reach the phone ({"token": "..."}), so John can ring it away from this Wi-Fi
+    @app.put("/datebook/push")
+    def save_push_token():
+        refused = refuse_unpaired()
+
+        # Only paired phones (or this machine) may change it
+        if refused:
+            return refused
+        payload, error = read_body()
+
+        # A body that can't be read gets its error back
+        if error:
+            return error
+
+        # An empty token gets the reason back
+        try:
+            phone_finder.save_push_token(payload.get("token"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
         return jsonify(saved=True)
 
     # Live feed of Datebook's snapshot for the wall display (Server-Sent Events): the current one straight away,

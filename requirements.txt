@@ -12,3 +12,5 @@ faster-whisper>=1.2
 openai>=3.58
 websockets>=13.0
 mcp>=2.3
+# For ringing the phone through Google's push service (signs Nestor in with its key)
+pyjwt[crypto]>=2.10
